@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đảo Đèn Lồng</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#181429;color:#fff1da;font:16px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh}
+header,aside,footer,section{position:absolute;background:#21182eed;border:1px solid #805e72;border-radius:14px;padding:12px 18px}
+header{top:16px;left:16px}h1,h2{font:normal clamp(20px,4vw,32px) Georgia,serif;color:#ffda95;margin:0}p{margin:.4rem 0}
+aside{top:16px;right:16px;white-space:pre-line;line-height:1.6}footer{bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;text-align:center}
+section{top:50%;left:50%;transform:translate(-50%,-50%);width:min(90%,430px);text-align:center;padding:28px;box-shadow:0 12px 55px #100b20}
+section p{margin:12px 0 18px}button{border:0;border-radius:8px;background:#ffd28b;color:#392334;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer}
+@media(max-width:620px){header,aside,footer{font-size:12px;padding:8px}}
+</style></head><body><main>
+<canvas id="world" aria-label="Đêm 1 – Đảo Bến"></canvas>
+<header><h1>Đảo Đèn Lồng</h1><p>Đêm 1 · Đảo Bến</p></header>
+<aside id="hud" aria-label="Trạng thái trò chơi"></aside>
+<footer>WASD · Đi　← → · Camera　Space · Nhảy　E · Nạp　Q · Tỏa sáng</footer>
+<section id="result"><h2 id="title">Đêm 1 · Đảo Bến</h2><p id="message">Gom đom đóm và thắp lại năm Đèn Lồng Lớn trước bình minh.</p><button id="play" autofocus>Vào đảo</button></section>
+</main><script type="module" src="/view.mjs"></script></body></html>
