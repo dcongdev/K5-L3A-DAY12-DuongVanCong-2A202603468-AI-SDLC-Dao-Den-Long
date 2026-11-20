@@ -1,0 +1,19 @@
+{
+  "random_motes": false,
+  "random_shades": false,
+  "player": {
+    "dash_cd_ticks": 90,
+    "pulse_cd_ticks": 90
+  },
+  "motes": [
+    {
+      "pos": [
+        8,
+        0,
+        0
+      ],
+      "kind": "dropped",
+      "ttl_s": 8
+    }
+  ]
+}

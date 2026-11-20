@@ -1,7 +1,6 @@
 # Đảo Đèn Lồng
 
-- Đề Phase 1 nằm trong `thamkhao/phas1.md`. Giữ nguyên tên trường, mốc tick và thứ tự xuất JSONL của Test Contract.
-- Giữ logic mô phỏng chung trong `src/game.mjs`, tách khỏi DOM, mạng và thời gian thực.
-- Đọc tuning từ `game.contract.json` ở cả hai chế độ.
-- Kiểm tra với `node --check src/game.mjs` và `node tests/phase1.mjs`. Chạy giao diện bằng `node src/serve.mjs`.
-- Lưu kết quả kiểm chứng thật và ghi rõ trường hợp chưa chạy.
+- Đọc đề Phase 2 trong `thamkhao/phase2.md`. Contract v1.1 chạy ở 60 tick mỗi giây. Tách tick đầu vào khỏi sim_tick khi pause.
+- Giữ mô phỏng trong `src/game.mjs` và bản đồ trong `src/maps.mjs`, độc lập với trình duyệt. Dùng WebGL cho phần hiển thị.
+- Tạo lại HTML bằng `node src/build-web.mjs` khi sửa mã game hoặc contract.
+- Chạy `node tests/phase1.mjs`, `node tests/phase2.mjs` và `node tests/playthrough.mjs`. Lưu kết quả thực tế trong ghi chép Phase 2.

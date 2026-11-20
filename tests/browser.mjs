@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtempSync,writeFileSync,mkdirSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {setTimeout as sleep} from 'node:timers/promises';
+const profile=mkdtempSync(join(tmpdir(),'lantern-v11-edge-'));
+const edgePath=process.env.EDGE_PATH??'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const edge=spawn(edgePath,['--headless=new','--no-first-run','--remote-debugging-port=19283','--user-data-dir='+profile,'--window-size=1280,720','about:blank'],{stdio:'ignore',windowsHide:true});
+const pending=new Map();
+let ws;
+try {
+  let target;
+  for(let i=0;i<70&&!target;i++) {
+    await sleep(150);
+    try {target=(await(await fetch('http://127.0.0.1:19283/json/list')).json()).find((t)=>t.type==='page');} catch {}
+  }
+  assert.ok(target,'Edge DevTools');
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+  let id=0;
+  const errors=[];
+  ws.onmessage=({data})=>{
+    const row=JSON.parse(data);
+    if(row.method==='Runtime.exceptionThrown')errors.push(row.params.exceptionDetails);
+    if(pending.has(row.id)){pending.get(row.id)(row);pending.delete(row.id);}
+  };
+  const call=(method,params={})=>new Promise((resolve)=>{pending.set(++id,resolve);ws.send(JSON.stringify({id,method,params}));});
+  const evaluate=async(expression)=>{
+    const row=await call('Runtime.evaluate',{expression,returnByValue:true});
+    if(row.result?.exceptionDetails)throw new Error(JSON.stringify(row.result.exceptionDetails));
+    return row.result?.result?.value;
+  };
+  const click=async(text)=>evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(text)+").click()");
+  const key=async(code,type='keyDown')=>call('Input.dispatchKeyEvent',{type,key:code==='KeyP'?'p':code,code});
+  await call('Runtime.enable');
+  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:pathToFileURL(join(process.cwd(),'src/index.html')).href});
+  for(let i=0;i<50;i++){await sleep(150);if(await evaluate("document.querySelector('#load-status').hidden"))break;}
+  assert.equal(await evaluate("document.querySelector('#load-status').hidden"),true);
+  assert.equal(await evaluate("document.querySelector('canvas').getContext('webgl')!==null"),true);
+  await click('Cài đặt');
+  await evaluate("document.querySelector('#volume').value='.25';document.querySelector('#volume').dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('lantern-settings')).volume"),.25);
+  await click('Xong');await click('Bắt đầu hành trình');await click('Vào đảo');
+  await key('KeyW');await sleep(600);await key('KeyW','keyUp');
+  assert.equal(await evaluate("document.querySelector('#panel').hidden"),true);
+  const tick=await evaluate("Number(document.querySelector('canvas').dataset.simTick)");
+  assert.ok(tick>0);
+  await key('KeyP');await key('KeyP','keyUp');await sleep(100);
+  const paused=await evaluate("document.querySelector('canvas').dataset.simTick");
+  await sleep(300);
+  assert.equal(await evaluate("document.querySelector('canvas').dataset.simTick"),paused);
+  await click('Cài đặt');await click('Xong');await click('Tiếp tục');
+  await sleep(250);
+  assert.ok(await evaluate("Number(document.querySelector('canvas').dataset.simTick)")>Number(paused));
+  await clickViaPause();
+  async function clickViaPause(){
+    await key('KeyP');await key('KeyP','keyUp');await click('Chơi lại Đêm');await click('Vào đảo');
+  }
+  const samples=[];
+  for(let i=0;i<6;i++){await sleep(1000);samples.push(await evaluate("Number(document.querySelector('canvas').dataset.fps)"));}
+  const fps=samples.reduce((a,b)=>a+b,0)/samples.length;
+  mkdirSync('docs/proof',{recursive:true});
+  const shot=await call('Page.captureScreenshot',{format:'png'});
+  writeFileSync('docs/proof/phase2-night1.png',Buffer.from(shot.result.data,'base64'));
+  assert.deepEqual(errors,[]);
+  const info=await evaluate("(()=>{const gl=document.querySelector('canvas').getContext('webgl');const ext=gl.getExtension('WEBGL_debug_renderer_info');return {renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),version:gl.getParameter(gl.VERSION)}})()");
+  const report={resolution:[1280,720],fpsSamples:samples,averageFps:fps,webgl:info,errors,checks:['WebGL context','offline HTML','menu and introduction','movement','pause freezes simulation','resume','restart night','settings persistence']};
+  writeFileSync('docs/proof/browser.json',JSON.stringify(report,null,2)+'\n');
+  // Bản HTML fixture chỉ dùng cho QA để chuyển trạng thái kết quả qua logic game thật.
+  const fixture=join(profile,'campaign-fixture.html');
+  const source=readFileSync('src/index.html','utf8').replace(
+    'game=new Game(tuning,468+night-1,{},night);',
+    'game=new Game(tuning,468+night-1,{},night);window.fixtureGame=game;');
+  writeFileSync(fixture,source);
+  await call('Page.navigate',{url:pathToFileURL(fixture).href});
+  for(let i=0;i<50;i++){await sleep(100);if(await evaluate("document.querySelector('#load-status').hidden"))break;}
+  await click('Bắt đầu hành trình');
+  const sceneFps=[];
+  for(const night of [1,2,3]) {
+    await click('Vào đảo');await sleep(150);
+    assert.equal(await evaluate('window.fixtureGame.night'),night);
+    if (night===2) {
+      await evaluate('window.fixtureGame.player.pos=[24,0,0]');
+    }
+    if (night===3) {
+      await evaluate('window.fixtureGame.player.pos=[28,0,24]');
+    }
+    if(night>1) {
+      for(let i=0;i<3;i++){
+        await sleep(1000);
+        sceneFps.push({night,fps:await evaluate("Number(document.querySelector('canvas').dataset.fps)")});
+      }
+      const image=await call('Page.captureScreenshot',{format:'png'});
+      writeFileSync('docs/proof/phase2-night'+night+'.png',Buffer.from(image.result.data,'base64'));
+    }
+    await evaluate('window.fixtureGame.lanterns.forEach(l=>l.lit=true)');
+    await sleep(200);
+    if(night<3) await click('Đêm kế tiếp');
+  }
+  assert.equal(await evaluate("document.querySelector('#title').textContent"),'Bình Minh');
+  await click('Hành trình mới');await click('Vào đảo');
+  await evaluate('window.fixtureGame.player.flames=0');await sleep(200);
+  assert.equal(await evaluate("document.querySelector('#title').textContent"),'Hẹn Mây một đêm khác');
+  await click('Chơi lại Đêm');
+  assert.equal(await evaluate('window.fixtureGame.night'),1);
+  assert.equal(await evaluate('window.fixtureGame.player.flames'),3);
+  report.sceneFps=sceneFps;
+  report.checks.push('campaign nights 1-2-3 via fixture','Dawn total screen','loss and retry same night','three 3D maps rendered');
+  writeFileSync('docs/proof/browser.json',JSON.stringify(report,null,2)+'\n');
+  assert.deepEqual(errors,[]);
+  for(const night of [2,3]) {
+    const samples=sceneFps.filter(s=>s.night===night);
+    const mean=samples.reduce((sum,s)=>sum+s.fps,0)/samples.length;
+    assert.ok(mean>=30,'Night '+night+' FPS '+mean);
+  }
+  console.log(JSON.stringify(report,null,2));
+  assert.ok(fps>=30,'Average FPS below 30');
+}finally {
+  ws?.close();edge.kill();
+}
+

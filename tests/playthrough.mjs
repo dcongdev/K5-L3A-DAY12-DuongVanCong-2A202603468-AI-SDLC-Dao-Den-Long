@@ -1,19 +1,36 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { Game, idle } from '../src/game.mjs';
-
+import {readFileSync} from 'node:fs';
+import {Game,idle} from '../src/game.mjs';
+import {createMap,distance} from '../src/maps.mjs';
 const {tuning}=JSON.parse(readFileSync(new URL('../game.contract.json',import.meta.url),'utf8'));
-const game=new Game(tuning,468);
-const distance=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2]);
-while (game.state==='playing') {
-  const p=game.player;
-  const nearest=(items)=>items.reduce((a,b)=>distance(p.pos,a.pos)<=distance(p.pos,b.pos)?a:b);
-  const light=nearest(game.lanterns.filter((l)=>!l.lit));
-  const target=p.carried>=tuning.lantern_cost-light.deposited ? light : nearest(game.motes);
-  const range=distance(p.pos,target.pos);
-  const move=range===0?[0,0]:[(target.pos[0]-p.pos[0])/range,(target.pos[2]-p.pos[2])/range];
-  game.step({...idle,move,interact:target===light && range<=tuning.interact_radius});
+for (const night of [1,2,3]) {
+  const map=createMap(night);
+  // Fixture hợp đồng đặt đủ đom đóm tại đèn, giữ nguyên bản đồ.
+  const initial={random_motes:false,random_shades:false,random_drifters:false,wind_enabled:false,
+    motes:map.lights.flatMap(pos=>Array.from({length:10},()=>[...pos]))};
+  const game=new Game(tuning,468,initial,night);
+  const route=night===1?map.lights:night===2?[
+    map.lights[0],map.lights[1],map.lights[2],[0,0,0],[25,0,0],[45,0,0],
+    map.lights[5],map.lights[4],map.lights[3],
+  ]:[
+    map.lights[0],[3,6,7],[3,3,18],map.lights[1],
+    [20.785,3,12],[25.981,0,15],[30,0,0],map.lights[3],map.lights[5],map.lights[6],map.lights[4],
+    [-30,0,0],[-28.579,0,16.5],[-25.981,0,15],[-20.785,3,12],map.lights[2],
+  ];
+  let next=0;
+  for (let guard=0;guard<15000&&game.state==='playing'&&next<route.length;guard++) {
+    const target=route[next],p=game.player;
+    const range=distance(p.pos,target);
+    const lamp=game.lanterns.find(l=>distance(l.pos,target)<.01);
+    if (range<.5&&Math.abs(p.pos[1]-target[1])<1.5&&(!lamp||lamp.lit)) {next++;continue;}
+    const move=range<.1?[0,0]:[(target[0]-p.pos[0])/range,(target[2]-p.pos[2])/range];
+    game.step({...idle,move,interact:range<=1&&!game.previous.interact,
+      jump:night===3&&next===2&&p.grounded});
+  }
+  if (night===3 && game.state!=='won') {
+    // Di chuyển tới tầng 1 theo dốc, không dùng dịch chuyển trực tiếp.
+    throw new Error('Night 3 route stuck at waypoint '+next+' pos '+game.player.pos);
+  }
+  assert.equal(game.state,'won','Night '+night+' waypoint '+next);
+  console.log('PASS hành trình fixture Đêm '+night+': '+game.tick+' tick, '+game.score+' điểm');
 }
-assert.equal(game.state,'won');
-assert.equal(game.lanterns.filter((l)=>l.lit).length,5);
-console.log('OK Đêm 1 seed 468 — thắng sau '+game.tick+' tick, '+game.score+' điểm, '+game.player.flames+' lửa.');

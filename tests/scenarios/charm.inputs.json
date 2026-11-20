@@ -1,0 +1,20 @@
+{
+  "frames": [
+    {
+      "tick": 1,
+      "dash": true,
+      "move": [
+        1,
+        0
+      ]
+    },
+    {
+      "tick": 12,
+      "dash": false
+    },
+    {
+      "tick": 13,
+      "dash": true
+    }
+  ]
+}

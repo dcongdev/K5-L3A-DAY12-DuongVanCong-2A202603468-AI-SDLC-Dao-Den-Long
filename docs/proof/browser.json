@@ -1,0 +1,60 @@
+{
+  "resolution": [
+    1280,
+    720
+  ],
+  "fpsSamples": [
+    59.8,
+    60.2,
+    60,
+    60,
+    60,
+    60
+  ],
+  "averageFps": 60,
+  "webgl": {
+    "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+  },
+  "errors": [],
+  "checks": [
+    "WebGL context",
+    "offline HTML",
+    "menu and introduction",
+    "movement",
+    "pause freezes simulation",
+    "resume",
+    "restart night",
+    "settings persistence",
+    "campaign nights 1-2-3 via fixture",
+    "Dawn total screen",
+    "loss and retry same night",
+    "three 3D maps rendered"
+  ],
+  "sceneFps": [
+    {
+      "night": 2,
+      "fps": 55
+    },
+    {
+      "night": 2,
+      "fps": 60
+    },
+    {
+      "night": 2,
+      "fps": 60
+    },
+    {
+      "night": 3,
+      "fps": 58
+    },
+    {
+      "night": 3,
+      "fps": 59
+    },
+    {
+      "night": 3,
+      "fps": 60
+    }
+  ]
+}

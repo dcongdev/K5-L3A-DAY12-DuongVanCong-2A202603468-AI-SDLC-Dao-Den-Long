@@ -1,19 +1,58 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Đảo Đèn Lồng</title>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đảo Đèn Lồng · Ba hòn đảo</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#181429;color:#fff1da;font:16px system-ui,sans-serif}canvas{display:block;width:100vw;height:100dvh}
-header,aside,footer,section{position:absolute;background:#21182eed;border:1px solid #805e72;border-radius:14px;padding:12px 18px}
-header{top:16px;left:16px}h1,h2{font:normal clamp(20px,4vw,32px) Georgia,serif;color:#ffda95;margin:0}p{margin:.4rem 0}
-aside{top:16px;right:16px;white-space:pre-line;line-height:1.6}footer{bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;text-align:center}
-section{top:50%;left:50%;transform:translate(-50%,-50%);width:min(90%,430px);text-align:center;padding:28px;box-shadow:0 12px 55px #100b20}
-section p{margin:12px 0 18px}button{border:0;border-radius:8px;background:#ffd28b;color:#392334;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer}
-button:disabled{opacity:.55;cursor:wait}
-@media(max-width:620px){header,aside,footer{font-size:12px;padding:8px}}
-</style></head><body><main>
-<canvas id="world" aria-label="Đêm 1 – Đảo Bến"></canvas>
-<header><h1>Đảo Đèn Lồng</h1><p>Đêm 1 · Đảo Bến</p></header>
-<aside id="hud" aria-label="Trạng thái trò chơi"></aside>
-<footer>WASD · Đi　← → · Camera　Space · Nhảy　E · Nạp　Q · Tỏa sáng</footer>
-<section id="result"><h2 id="title">Đêm 1 · Đảo Bến</h2><p id="message">Gom đom đóm và thắp lại năm Đèn Lồng Lớn trước bình minh.</p><p id="load-status" role="status">Đang tải game…</p><noscript>Bật JavaScript để chơi.</noscript><button id="play" autofocus disabled>Vào đảo</button></section>
-</main><!-- GAME_SCRIPT --></body></html>
+:root{color-scheme:dark;--ink:#f5f1e6;--gold:#f2c14e;--danger:#ff5a5f}
+*{box-sizing:border-box}body{margin:0;background:#0e1430;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+button,input{font:inherit}button{cursor:pointer;padding:11px 23px;border-radius:10px;border:1px solid #f2c14e55;background:#263659;color:var(--ink)}
+button.primary{background:#f2c14e;color:#17213b;font-weight:700}button:hover{filter:brightness(1.12)}
+button:focus-visible,input:focus-visible{outline:3px solid #ffe9b0;outline-offset:4px}
+button:disabled{opacity:.5;cursor:wait}[hidden]{display:none!important}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none}
+#hud{position:absolute;inset:0;pointer-events:none}#flames,#timer,#score{position:absolute;top:24px;background:#0e1430bb;border:1px solid #ffffff22;border-radius:12px;padding:10px 18px;backdrop-filter:blur(8px)}
+#flames{left:24px;color:#ffb347}#timer{left:50%;transform:translateX(-50%);font:600 26px ui-monospace,monospace}
+#score{right:24px;text-align:right}#timer.danger{color:var(--danger);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.5}}
+#inventory{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);text-align:center;background:#0e1430bb;border-radius:12px;padding:9px 18px}
+#slots{display:flex;gap:5px;margin:5px 0}#slots i{display:block;width:17px;height:22px;border:1px solid #ffe58a88;border-radius:4px}#slots i.full{background:#fff6c2;box-shadow:0 0 10px #ffe58a88}
+#cooldowns{position:absolute;bottom:40px;right:24px;text-align:right;background:#0e1430bb;padding:10px;border-radius:12px}
+#hint{position:absolute;top:68%;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:9px;background:#0e1430d9;color:#ffe9b0}
+#direction{position:absolute;left:50%;top:120px;transform:translateX(-50%);background:#0e1430bb;padding:5px 14px;border-radius:30px;color:var(--gold)}
+#wind{position:absolute;top:110px;left:24px;color:#f2c14e;background:#0e1430bb;padding:8px}
+#controls{position:absolute;bottom:8px;left:24px;font-size:13px;color:#f5f1e6cc}
+#panel{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(90deg,#0e1430bb,#0e143022)}
+.card{width:min(90vw,560px);padding:36px;border-radius:24px;border:1px solid #f2c14e55;background:#101c35ee;box-shadow:0 20px 100px #080d2399;text-align:center}
+.eyebrow{color:#f2c14e;letter-spacing:.16em;font-size:13px;text-transform:uppercase}
+h1{font:normal clamp(32px,5vw,48px)/1.15 Georgia,serif;margin:12px 0 20px;color:#ffe9b0}
+#description{color:#f5f1e6cc;margin:0 0 24px}
+#actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+#settings{margin:20px 0;text-align:left}label{display:grid;grid-template-columns:1fr 1fr;align-items:center;margin:15px 0;gap:20px}
+#load-status{color:#ffb347}#toast{position:absolute;left:24px;bottom:90px;color:#ffe9b0;background:#0e1430bb;padding:8px 14px;border-radius:10px;pointer-events:none}
+@media(max-width:700px){#flames,#score{top:12px;padding:8px;font-size:13px}#flames{left:8px}#score{right:8px}#timer{top:12px;font-size:20px;padding:8px}#controls{font-size:10px;left:8px}#cooldowns{font-size:12px;bottom:110px;right:8px}.card{padding:24px}#inventory{bottom:38px}}
+</style></head>
+<body>
+<canvas id="world" aria-label="Game 3D Đảo Đèn Lồng"></canvas>
+<div id="hud" hidden>
+  <div id="flames"></div><div id="timer"></div><div id="score"></div>
+  <div id="direction" hidden></div><div id="wind" hidden></div>
+  <div id="hint" hidden></div>
+  <div id="inventory"><div id="slots"></div><span id="carried"></span></div>
+  <div id="cooldowns"></div>
+  <div id="controls">WASD di chuyển · Chuột kéo / ← → camera · Space nhảy · Shift lướt · E nạp · Q tỏa sáng · Esc/P tạm dừng</div>
+</div>
+<div id="toast" hidden></div>
+<div id="panel"><section class="card">
+  <div class="eyebrow" id="eyebrow">Ba hòn đảo · Một bình minh</div>
+  <h1 id="title">Đảo Đèn Lồng</h1>
+  <p id="description">Theo chân Mây qua biển mây, gom những đốm sáng và đánh thức các đèn lồng.</p>
+  <p id="load-status" role="status">Đang chuẩn bị đảo…</p>
+  <div id="settings" hidden>
+    <label>Âm lượng <input id="volume" type="range" min="0" max="1" step=".01"></label>
+    <label>Độ nhạy chuột <input id="sensitivity" type="range" min=".2" max="3" step=".1"></label>
+  </div>
+  <div id="actions"></div>
+  <noscript>Bật JavaScript để chơi game.</noscript>
+</section></div>
+<!-- GAME_SCRIPT -->
+</body></html>

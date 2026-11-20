@@ -26,44 +26,44 @@ function run(scenario,frames,ticks=60,extra=[]) {
 try {
   const motion=run(empty,[{tick:0,move:[1,1],cam_yaw_deg:90,jump:true},{tick:1,move:[0,0]}],2);
   assert.deepEqual(motion.shots[0].player.pos,[0,0,0]);
-  assert.deepEqual(motion.shots[1].player.pos,[.071,.092,-.071]);
-  assert.deepEqual(motion.shots[2].player.pos,[.071,.179,-.071]);
+  assert.deepEqual(motion.shots[1].player.pos,[.071,.117,-.071]);
+  assert.deepEqual(motion.shots[2].player.pos,[.071,.228,-.071]);
   assert.equal(motion.shots[2].sim_tick,2);
-  assert.equal(motion.shots[2].time_left_s,180-2/60);
+  assert.equal(motion.shots[2].time_left_s,300-2/60);
   console.log('OK tick 0, hướng camera, chuẩn hóa đường chéo, nhảy và giữ input');
 
-  const win=run({...empty,motes:[[0,9,.85]],player:{carried:1},lanterns:[
-    {id:'L1',pos:[0,0,2],deposited:3},...['L2','L3','L4','L5'].map((id)=>({id,lit:true})),
+  const win=run({...empty,motes:[[0,0,1]],player:{carried:1},lanterns:[
+    {id:'L1',pos:[0,0,2],deposited:8},...['L2','L3','L4','L5'].map((id)=>({id,lit:true})),
   ]},[{tick:0,interact:true}],90);
   assert.deepEqual(win.events.map(({name,tick})=>[name,tick]),[
-    ['mote_picked',1],['deposit',1],['lantern_lit',1],['game_over',1],
+    ['night_start',1],['mote_picked',1],['deposit',1],['lantern_lit',1],['game_over',1],
   ]);
-  assert.deepEqual(win.events[1].data,{lantern_id:'L1',amount:2,deposited:5});
-  assert.deepEqual(win.end,{type:'end',ticks:1,state:'won',score:618});
+  assert.deepEqual(win.events[2].data,{lantern_id:'L1',amount:2,deposited:10});
+  assert.deepEqual(win.end,{type:'end',ticks:1,state:'won',score:868});
   console.log('OK bán kính XZ bao gồm biên, nhặt, nạp, thắng, điểm và dừng sớm');
 
-  const combat=run({...empty,player:{carried:8},shades:[{id:'near',pos:[5,0,0]},{id:'far',pos:[6,0,0]}]},[
+  const combat=run({...empty,player:{carried:8},shades:[{id:'near',pos:[5,.8,0]},{id:'far',pos:[6,.8,0]}]},[
     {tick:0,pulse:true},{tick:1,pulse:false},{tick:2,pulse:true},
   ],122);
   assert.deepEqual(combat.events.filter((event)=>event.name==='pulse').map((e)=>e.data),[{stunned_ids:['near']}]);
-  assert.equal(combat.shots[1].player.carried,6);
-  assert.deepEqual(combat.shots[1].shades[0],{id:'near',pos:[8,0,0],state:'stunned'});
+  assert.equal(combat.shots[1].player.carried,5);
+  assert.deepEqual(combat.shots[1].shades[0],{id:'near',pos:[5.267,.8,0],state:'stunned'});
   assert.equal(combat.shots[120].shades[0].state,'stunned');
   assert.equal(combat.shots[121].shades[0].state,'chase');
   const hit=run({...empty,shades:[{pos:[0,0,0]}]},undefined,200);
   assert.deepEqual(hit.events.filter((event)=>event.name==='player_hit').map((e)=>e.tick),[1,91,181]);
   assert.equal(hit.events.at(-1).data.reason,'no_flames');
   const safe=run({...empty,shades:[{pos:[3,0,0]}],lanterns:[{id:'L1',lit:true,pos:[0,0,0]}]},undefined,60);
-  assert.equal(safe.shots.at(-1).shades[0].pos[0],4);
-  assert.equal(safe.events.length,0);
+  assert.ok(Math.hypot(safe.shots.at(-1).shades[0].pos[0],safe.shots.at(-1).shades[0].pos[2])>=6);
+  assert.deepEqual(safe.events.map(e=>e.name),['night_start']);
   console.log('OK pulse, đẩy, choáng, hồi chiêu, mất lửa, miễn nhiễm và vùng an toàn');
 
   const dawn=run({...empty,time_left_s:1/60},undefined,50);
   assert.equal(dawn.end.ticks,1);
   assert.equal(dawn.events.at(-1).data.reason,'dawn');
-  const repeat=run(undefined,undefined,150);
+  const repeat=run(undefined,undefined,300);
   assert.ok(repeat.events.some((e)=>e.name==='shade_spawned'));
-  assert.equal(repeat.raw,run(undefined,undefined,150).raw);
+  assert.equal(repeat.raw,run(undefined,undefined,300).raw);
   assert.equal(run(empty,[{tick:0},{tick:0}],1).status,2);
   assert.equal(run({shades:[{pos:[1,2]}]},undefined,1).status,2);
   const zero=run(empty,undefined,0);
