@@ -6,17 +6,17 @@ export const radial = (radius,degrees,y=0,cx=0) => {
 const circle = (count,radius,start=0,y=0,cx=0) => Array.from({length:count},(_,i)=>radial(radius,start+i*360/count,y,cx));
 export function createMap(night) {
   const maps = {
-    1: {name:'Đảo Bến',duration:300,interval:480,cap:6,
+    1: {name:'Đảo Bến',interval:480,cap:6,
       islands:[[0,0,40]],pads:[],charms:[],
       lights:[[0,0,25],[23.8,0,7.7],[14.7,0,-20.2],[-14.7,0,-20.2],[-23.8,0,7.7]],
       points:[...circle(8,12),...circle(16,33)],mist:circle(12,37,15)},
-    2: {name:'Đảo Cau',duration:330,interval:420,cap:8,
+    2: {name:'Đảo Cau',interval:420,cap:8,
       islands:[[0,0,28],[70,0,28]],pads:[{pos:[20,0,18],target:[70,0,0],up:14,speed:24},{pos:[50,0,-18],target:[0,0,0],up:14,speed:24}],
       charms:[[35,0,0]],
       lights:[[0,0,20],[17,0,-10],[-17,0,-10],[70,0,20],[87,0,-10],[53,0,-10]],
       points:[...circle(4,10),...circle(8,22),...circle(4,10,0,0,70),...circle(8,22,0,0,70)],
       mist:[...circle(8,26,22.5),...circle(8,26,22.5,0,70)]},
-    3: {name:'Đảo Chuông',duration:360,interval:360,cap:10,
+    3: {name:'Đảo Chuông',interval:360,cap:10,
       islands:[[0,0,45]],pads:[{pos:[0,3,13],target:[0,3,0],up:12,speed:8}],
       charms:[[30,0,25],[-30,0,25]],
       lights:[[0,6,6],[18,3,10],[-18,3,10],[35,0,-10],[-35,0,-10],[20,0,-35],[-20,0,-35]],

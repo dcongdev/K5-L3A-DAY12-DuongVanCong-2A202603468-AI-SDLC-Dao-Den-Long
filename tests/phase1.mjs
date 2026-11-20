@@ -29,18 +29,20 @@ try {
   assert.deepEqual(motion.shots[1].player.pos,[.071,.117,-.071]);
   assert.deepEqual(motion.shots[2].player.pos,[.071,.228,-.071]);
   assert.equal(motion.shots[2].sim_tick,2);
-  assert.equal(motion.shots[2].time_left_s,300-2/60);
+  assert.equal(motion.shots[2].time_left_s,240-2/60);
   console.log('OK tick 0, hướng camera, chuẩn hóa đường chéo, nhảy và giữ input');
 
-  const win=run({...empty,motes:[[0,0,1]],player:{carried:1},lanterns:[
+  const win=run({...empty,time_left_s:1/60,motes:[[0,0,1]],player:{carried:1},lanterns:[
     {id:'L1',pos:[0,0,2],deposited:8},...['L2','L3','L4','L5'].map((id)=>({id,lit:true})),
   ]},[{tick:0,interact:true}],90);
   assert.deepEqual(win.events.map(({name,tick})=>[name,tick]),[
     ['night_start',1],['mote_picked',1],['deposit',1],['lantern_lit',1],['game_over',1],
   ]);
   assert.deepEqual(win.events[2].data,{lantern_id:'L1',amount:2,deposited:10});
-  assert.deepEqual(win.end,{type:'end',ticks:1,state:'won',score:868});
-  console.log('OK bán kính XZ bao gồm biên, nhặt, nạp, thắng, điểm và dừng sớm');
+  assert.deepEqual(win.events[3].data,{lantern_id:'L1',relight:false});
+  assert.equal(win.events[4].data.reason,'dawn_survived');
+  assert.deepEqual(win.end,{type:'end',ticks:1,state:'won',score:1006});
+  console.log('OK bán kính XZ bao gồm biên, nhặt, nạp và thắng ở tick bình minh');
 
   const combat=run({...empty,player:{carried:8},shades:[{id:'near',pos:[5,.8,0]},{id:'far',pos:[6,.8,0]}]},[
     {tick:0,pulse:true},{tick:1,pulse:false},{tick:2,pulse:true},
@@ -49,7 +51,8 @@ try {
   assert.equal(combat.shots[1].player.carried,5);
   assert.deepEqual(combat.shots[1].shades[0],{id:'near',pos:[5.267,.8,0],state:'stunned'});
   assert.equal(combat.shots[120].shades[0].state,'stunned');
-  assert.equal(combat.shots[121].shades[0].state,'chase');
+  assert.equal(combat.shots[121].shades[0].state,'wander');
+  assert.equal(combat.shots[122].shades[0].state,'chase');
   const hit=run({...empty,shades:[{pos:[0,0,0]}]},undefined,200);
   assert.deepEqual(hit.events.filter((event)=>event.name==='player_hit').map((e)=>e.tick),[1,91,181]);
   assert.equal(hit.events.at(-1).data.reason,'no_flames');

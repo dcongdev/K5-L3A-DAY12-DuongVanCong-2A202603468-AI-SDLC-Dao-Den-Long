@@ -42,7 +42,7 @@ test('pause giữ sim_tick, hồi chiêu, TTL và timer, resume đúng cạnh',(
   const g=game({player:{dash_cd_ticks:90},motes:[{pos:[8,0,0],kind:'dropped',ttl_s:8}]});
   advance(g,1,{pause:true});advance(g,120);
   assert.equal(g.tick,121);assert.equal(g.sim_tick,0);assert.equal(g.player.dash_cd_ticks,90);
-  assert.equal(g.motes[0].ttl,480);assert.equal(g.time,300);
+  assert.equal(g.motes[0].ttl,480);assert.equal(g.time,240);
   const e=advance(g,1,{pause:true});assert.equal(g.sim_tick,1);assert.equal(e[0].name,'resumed');
 });
 test('20 điểm riêng biệt và sinh tại 240, Bóng Mực 300/780',()=>{
@@ -60,7 +60,7 @@ test('nhặt có giới hạn cao 1.5m, dung lượng 10 và điểm khi nạp',
   advance(g,1);assert.equal(g.player.carried,10);assert.equal(g.score,0);
   const e=advance(g,1,{interact:true});
   assert.equal(e.find((e)=>e.name==='deposit').data.lantern_id,'L1');
-  assert.equal(g.score,200);
+  assert.equal(g.score,150);
 });
 test('pulse 3D, đẩy 4m trong 15 tick, choáng 120 tick, giá và hồi chiêu',()=>{
   const g=game({player:{carried:10},shades:[{id:'S1',pos:[5,.8,0]},{id:'S2',pos:[0,7,0]}]});
@@ -133,10 +133,10 @@ test('gió bắt đầu tick 1800, 300 tick, hướng tất định',()=>{
   advance(other,1800);assert.deepEqual(g.wind,other.wind);
   advance(g,300);assert.equal(g.wind.active,false);
 });
-test('thứ tự no_flames > all_lit > dawn, thưởng điểm chuẩn',()=>{
+test('thứ tự no_flames > dawn_survived > dawn, thưởng điểm chuẩn',()=>{
   const lights=Array.from({length:5},(_,i)=>({id:'L'+(i+1),lit:true}));
   const dead=game({player:{flames:0},lanterns:lights});advance(dead,1);assert.equal(dead.state,'lost');
-  const win=game({time_left_s:1/60,lanterns:lights});advance(win,1);assert.equal(win.state,'won');assert.equal(win.score,150);
+  const win=game({time_left_s:1/60,lanterns:lights});advance(win,1);assert.equal(win.state,'won');assert.equal(win.score,895);
   const dawn=game({time_left_s:1/60});advance(dawn,1);assert.equal(dawn.state,'lost');
 });
 test('CLI night 1/2/3, JSONL, snapshot 0, định dạng lỗi 2 và pause',()=>{
@@ -158,17 +158,17 @@ test('CLI night 1/2/3, JSONL, snapshot 0, định dạng lỗi 2 và pause',()=>
     assert.equal(bad.status,2);
   } finally {fs.rmSync(temp,{recursive:true,force:true});}
 });
-test('21.600 tick đầy đủ dưới 30 giây',()=>{
+test('18.000 tick Đêm 3 đầy đủ dưới 30 giây',()=>{
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'lantern-bench-'));
   try {
     const file=path.join(temp,'scenario.json'),out=path.join(temp,'out.jsonl');
     fs.writeFileSync(file,JSON.stringify({...empty,player:{pos:[30,0,0]}}));
     const start=performance.now();
-    const r=spawnSync(process.execPath,['src/headless.mjs','--seed','468','--night','3','--ticks','21600','--out',out,'--scenario',file]);
+    const r=spawnSync(process.execPath,['src/headless.mjs','--seed','468','--night','3','--ticks','18000','--out',out,'--scenario',file]);
     assert.equal(r.status,0);
     const duration=performance.now()-start;
     const rows=fs.readFileSync(out,'utf8').trim().split('\n');
-    assert.equal(JSON.parse(rows.at(-1)).ticks,21600);
+    assert.equal(JSON.parse(rows.at(-1)).ticks,18000);
     assert.ok(duration<30000);
     console.log('BENCH '+duration.toFixed(1)+' ms');
   } finally {fs.rmSync(temp,{recursive:true,force:true});}

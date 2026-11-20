@@ -6,7 +6,7 @@ const {tuning}=JSON.parse(readFileSync(new URL('../game.contract.json',import.me
 for (const night of [1,2,3]) {
   const map=createMap(night);
   // Fixture hợp đồng đặt đủ đom đóm tại đèn, giữ nguyên bản đồ.
-  const initial={random_motes:false,random_shades:false,random_drifters:false,wind_enabled:false,
+  const initial={time_left_s:60,random_motes:false,random_shades:false,random_drifters:false,wind_enabled:false,
     motes:map.lights.flatMap(pos=>Array.from({length:10},()=>[...pos]))};
   const game=new Game(tuning,468,initial,night);
   const route=night===1?map.lights:night===2?[
@@ -27,10 +27,9 @@ for (const night of [1,2,3]) {
     game.step({...idle,move,interact:range<=1&&!game.previous.interact,
       jump:night===3&&next===2&&p.grounded});
   }
-  if (night===3 && game.state!=='won') {
-    // Di chuyển tới tầng 1 theo dốc, không dùng dịch chuyển trực tiếp.
-    throw new Error('Night 3 route stuck at waypoint '+next+' pos '+game.player.pos);
-  }
+  assert.ok(game.lanterns.every(l=>l.lit),'Night '+night+' waypoint '+next+' pos '+game.player.pos);
+  assert.equal(game.state,'playing');
+  while (game.state==='playing') game.step(idle);
   assert.equal(game.state,'won','Night '+night+' waypoint '+next);
   console.log('PASS hành trình fixture Đêm '+night+': '+game.tick+' tick, '+game.score+' điểm');
 }

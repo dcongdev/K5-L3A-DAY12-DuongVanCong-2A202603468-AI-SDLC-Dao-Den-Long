@@ -190,7 +190,7 @@ export class Renderer3D {
     }
     gl.drawArrays(gl.TRIANGLES,0,count);
   }
-  render(game,yaw,pitch,time) {
+  render(game,yaw,pitch,time,easyPalette) {
     if (this.night!==game.night) this.setMap(game);
     const gl=this.gl,canvas=this.canvas;
     const width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5));
@@ -208,12 +208,33 @@ export class Renderer3D {
       const [x,y,z]=l.pos;
       geo.cylinder([x,y,z],.45,.25,palette.wood);
       geo.cylinder([x,y,z],.1,2.5,palette.wood,8);
-      geo.sphere([x,y+2.3,z],[.55,.7,.55],l.lit?palette.light:palette.off,l.lit?1:0);
+      const shadeScale=l.lit?1:.8;
+      const low=l.lit&&!game.isSafe(l);
+      const glow=low&&game.sim_tick%60>=30?.25:1;
+      geo.sphere([x,y+2.3,z],[.55*shadeScale,.7*shadeScale,.55*shadeScale],l.lit?palette.light:palette.off,l.lit?glow:0);
       geo.cylinder([x,y+2.9,z],.58,.2,palette.wood,8,.4);
       geo.cylinder([x,y+1.5,z],.07,.25,palette.gold,6);
       if (l.lit) {
-        geo.sphere([x,y+2.3,z],[.32,.61,.58],palette.core,1);
-        geo.cylinder([x,y+.04,z],6,.01,'#516B48',40);
+        geo.sphere([x,y+2.3,z],[.32,.61,.58],palette.core,glow);
+        if (game.isSafe(l)) geo.cylinder([x,y+.04,z],6,.01,'#516B48',40);
+      }
+      const [dx,dz]=directionForView(l.pos,this.eye);
+      const face=Math.atan2(dx,dz);
+      if (l.lit) {
+        const width=1.15*l.fuelUnits/game.fuelMax;
+        geo.box([x,y+3.35,z],[1.25,.17,.11],palette.off,face);
+        geo.box([x+dx*.08,y+3.35,z+dz*.08],[width,.11,.08],palette.gold,face,glow);
+      } else {
+        // Vết rách gấp khúc hướng về camera để dễ nhận ra từ mọi phía.
+        const crack=[[0,.18],[-.065,.08],[.01,.015],[-.045,-.075],[.025,-.16]];
+        for (let i=1;i<crack.length;i++) {
+          const [a,b]=crack[i-1], [c,d]=crack[i];
+          geo.triangle(
+            [x+dx*.445+dz*a,y+2.3+b,z+dz*.445-dx*a],
+            [x+dx*.445+dz*c,y+2.3+d,z+dz*.445-dx*c],
+            [x+dx*.445+dz*(c+.04),y+2.3+d,z+dz*.445-dx*(c+.04)],palette.shade,
+          );
+        }
       }
     }
     for (const m of game.motes) {
@@ -228,12 +249,13 @@ export class Renderer3D {
       geo.box([x,y+.55,z],[.55,.8,.08],palette.gold,time);
       geo.box([x,y+.62,z],[.43,.65,.1],palette.red,time);
     }
+    const rim=easyPalette?'#00B3FF':palette.rim;
     for (const s of game.shades) {
       const [x,y,z]=s.pos;
-      geo.sphere([x,y,z],[.65,.8,.65],palette.rim);
+      geo.sphere([x,y,z],[.65,.8,.65],rim);
       geo.sphere([x,y+.03,z],[.6,.82,.6],s.state==='stunned'?palette.stunned:palette.shade);
       const dir=directionForView(s.pos,game.player.pos);
-      for (const sign of [-1,1]) geo.sphere([x+dir[0]*.56+dir[1]*sign*.19,y+.2,z+dir[1]*.56-dir[0]*sign*.19],[.06,.1,.06],palette.rim,1);
+      for (const sign of [-1,1]) geo.sphere([x+dir[0]*.56+dir[1]*sign*.19,y+.2,z+dir[1]*.56-dir[0]*sign*.19],[.06,.1,.06],rim,1);
     }
     for (const d of game.drifters) {
       const [x,y,z]=d.pos;

@@ -4,6 +4,8 @@
 <title>Đảo Đèn Lồng · Ba hòn đảo</title>
 <style>
 :root{color-scheme:dark;--ink:#f5f1e6;--gold:#f2c14e;--danger:#ff5a5f}
+:root.easy-palette{--danger:#fff}
+#slots i[hidden]{display:none}
 *{box-sizing:border-box}body{margin:0;background:#0e1430;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 button,input{font:inherit}button{cursor:pointer;padding:11px 23px;border-radius:10px;border:1px solid #f2c14e55;background:#263659;color:var(--ink)}
 button.primary{background:#f2c14e;color:#17213b;font-weight:700}button:hover{filter:brightness(1.12)}
@@ -50,6 +52,7 @@ h1{font:normal clamp(32px,5vw,48px)/1.15 Georgia,serif;margin:12px 0 20px;color:
   <div id="settings" hidden>
     <label>Âm lượng <input id="volume" type="range" min="0" max="1" step=".01"></label>
     <label>Độ nhạy chuột <input id="sensitivity" type="range" min=".2" max="3" step=".1"></label>
+    <label>Bảng màu dễ phân biệt <input id="easy-palette" type="checkbox"></label>
   </div>
   <div id="actions"></div>
   <noscript>Bật JavaScript để chơi game.</noscript>

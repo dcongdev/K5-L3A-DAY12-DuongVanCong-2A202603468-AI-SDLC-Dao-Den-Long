@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 const profile=mkdtempSync(join(tmpdir(),'lantern-v11-edge-'));
+const proofDir=process.env.LANTERN_PROOF_DIR??'docs/proof/phase3';
 const edgePath=process.env.EDGE_PATH??'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const edge=spawn(edgePath,['--headless=new','--no-first-run','--remote-debugging-port=19283','--user-data-dir='+profile,'--window-size=1280,720','about:blank'],{stdio:'ignore',windowsHide:true});
 const pending=new Map();
@@ -43,6 +44,9 @@ try {
   await click('Cài đặt');
   await evaluate("document.querySelector('#volume').value='.25';document.querySelector('#volume').dispatchEvent(new Event('input'))");
   assert.equal(await evaluate("JSON.parse(localStorage.getItem('lantern-settings')).volume"),.25);
+  await evaluate("document.querySelector('#easy-palette').click()");
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('lantern-settings')).easyPalette"),true);
+  assert.equal(await evaluate("getComputedStyle(document.documentElement).getPropertyValue('--danger').trim()"),'#fff');
   await click('Xong');await click('Bắt đầu hành trình');await click('Vào đảo');
   await key('KeyW');await sleep(600);await key('KeyW','keyUp');
   assert.equal(await evaluate("document.querySelector('#panel').hidden"),true);
@@ -62,13 +66,12 @@ try {
   const samples=[];
   for(let i=0;i<6;i++){await sleep(1000);samples.push(await evaluate("Number(document.querySelector('canvas').dataset.fps)"));}
   const fps=samples.reduce((a,b)=>a+b,0)/samples.length;
-  mkdirSync('docs/proof',{recursive:true});
+  mkdirSync(proofDir,{recursive:true});
   const shot=await call('Page.captureScreenshot',{format:'png'});
-  writeFileSync('docs/proof/phase2-night1.png',Buffer.from(shot.result.data,'base64'));
+  writeFileSync(join(proofDir,'night1.png'),Buffer.from(shot.result.data,'base64'));
   assert.deepEqual(errors,[]);
   const info=await evaluate("(()=>{const gl=document.querySelector('canvas').getContext('webgl');const ext=gl.getExtension('WEBGL_debug_renderer_info');return {renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),version:gl.getParameter(gl.VERSION)}})()");
-  const report={resolution:[1280,720],fpsSamples:samples,averageFps:fps,webgl:info,errors,checks:['WebGL context','offline HTML','menu and introduction','movement','pause freezes simulation','resume','restart night','settings persistence']};
-  writeFileSync('docs/proof/browser.json',JSON.stringify(report,null,2)+'\n');
+  const report={resolution:[1280,720],fpsSamples:samples,averageFps:fps,webgl:info,errors,checks:['WebGL context','offline HTML','menu and introduction','movement','pause freezes simulation','resume','restart night','settings persistence','accessible palette persistence']};
   // Bản HTML fixture chỉ dùng cho QA để chuyển trạng thái kết quả qua logic game thật.
   const fixture=join(profile,'campaign-fixture.html');
   const source=readFileSync('src/index.html','utf8').replace(
@@ -82,6 +85,7 @@ try {
   for(const night of [1,2,3]) {
     await click('Vào đảo');await sleep(150);
     assert.equal(await evaluate('window.fixtureGame.night'),night);
+    await evaluate("window.fixtureGame.lanterns.slice(0,window.fixtureGame.requiredLights).forEach((l,i)=>Object.assign(l,{lit:true,ever_lit:true,fuelUnits:i===0?1740:3300}))");
     if (night===2) {
       await evaluate('window.fixtureGame.player.pos=[24,0,0]');
     }
@@ -94,9 +98,9 @@ try {
         sceneFps.push({night,fps:await evaluate("Number(document.querySelector('canvas').dataset.fps)")});
       }
       const image=await call('Page.captureScreenshot',{format:'png'});
-      writeFileSync('docs/proof/phase2-night'+night+'.png',Buffer.from(image.result.data,'base64'));
+      writeFileSync(join(proofDir,'night'+night+'.png'),Buffer.from(image.result.data,'base64'));
     }
-    await evaluate('window.fixtureGame.lanterns.forEach(l=>l.lit=true)');
+    await evaluate("window.fixtureGame.duration=window.fixtureGame.sim_tick/60");
     await sleep(200);
     if(night<3) await click('Đêm kế tiếp');
   }
@@ -109,7 +113,7 @@ try {
   assert.equal(await evaluate('window.fixtureGame.player.flames'),3);
   report.sceneFps=sceneFps;
   report.checks.push('campaign nights 1-2-3 via fixture','Dawn total screen','loss and retry same night','three 3D maps rendered');
-  writeFileSync('docs/proof/browser.json',JSON.stringify(report,null,2)+'\n');
+  writeFileSync(join(proofDir,'browser.json'),JSON.stringify(report,null,2)+'\n');
   assert.deepEqual(errors,[]);
   for(const night of [2,3]) {
     const samples=sceneFps.filter(s=>s.night===night);

@@ -14,9 +14,12 @@ export class Game {
     this.tick=this.sim_tick=this.score=0;
     this.state='playing';
     this.previous={...idle};
-    this.duration=scenario.time_left_s ?? this.map.duration;
+    this.duration=scenario.time_left_s ?? tuning['night'+night+'_duration_s'];
+    this.fuelMax=tuning.fuel_max*60;
+    this.safeFuel=tuning.low_fuel_threshold*60;
+    this.requiredLights=Math.ceil(tuning.win_ratio*this.map.lights.length);
     this.start=night===3?[0,6,6]:[0,0,0];
-    this.player={pos:[...this.start],carried:0,flames:3,invuln_ticks:0,dash_cd_ticks:0,pulse_cd_ticks:0,charm_ticks:0,...scenario.player};
+    this.player={pos:[...this.start],carried:0,flames:3,invuln_ticks:0,dash_cd_ticks:0,pulse_cd_ticks:0,charm_ticks:0,successful_lights:0,...scenario.player};
     this.player.pos=[...this.player.pos];
     this.player.vel=[0,0,0];
     this.player.grounded=Math.abs(this.player.pos[1]-this.ground(this.player.pos))<.001;
@@ -32,9 +35,10 @@ export class Game {
     this.randomDrifters=scenario.random_drifters!==false;
     this.lanterns=this.map.lights.map((pos,i)=>{
       const id='L'+(i+1);
-      const light={id,pos:[...pos],deposited:0,...scenario.lanterns?.find((l)=>l.id===id)};
-      light.lit=light.lit ?? light.deposited>=10;
-      return light;
+      const {pos:position=pos,deposited=0,lit=deposited>=tuning.lantern_cost,
+        fuel=tuning.fuel_max,ever_lit=false}=scenario.lanterns?.find((l)=>l.id===id)??{};
+      return {id,pos:[...position],deposited,lit,ever_lit:lit||ever_lit,relit_count:0,
+        fuelUnits:lit?Math.round(fuel*60):0};
     });
     this.counters={M:0,S:0,D:0};
     this.ids=new Set([
@@ -67,6 +71,10 @@ export class Game {
   }
   ground(pos) { return terrain(this.night,pos[0],pos[2]); }
   get time() { return this.duration-this.sim_tick/60; }
+  get capacity() { return Math.min(this.t.capacity_max,this.t.carry_capacity+2*this.player.successful_lights); }
+  isSafe(light) { return light.lit && light.fuelUnits>=this.safeFuel; }
+  fuel(light) { return Math.round(light.fuelUnits/6)/10; }
+  lightingCost(light) { return light.ever_lit?this.t.relight_cost:this.t.lantern_cost; }
   get windWarning() {
     return this.night===3 && this.windEnabled && this.sim_tick%1800>=1680;
   }
@@ -97,6 +105,7 @@ export class Game {
     this.sim_tick++;
     if (this.sim_tick===1) emit('night_start',{night:this.night});
     this.countersStep();
+    this.updateFuel(emit);
     const p=this.player;
     let waiting=this.respawn>0;
     if (waiting) {
@@ -140,6 +149,22 @@ export class Game {
       const phase=this.sim_tick%1800;
       if (phase===1680) this.wind.dir_deg=this.random()*360;
       this.wind.active=this.sim_tick>=1800 && phase<300;
+    }
+  }
+  updateFuel(emit) {
+    for (const light of this.lanterns) {
+      if (!light.lit) continue;
+      const draining=this.shades.filter((shade)=>shade.state==='drain'
+        && shade.target_lantern_id===light.id && !this.isSafe(light) && distance(shade.pos,light.pos)<=2);
+      light.fuelUnits=Math.max(0,light.fuelUnits-this.t.fuel_decay_per_s-draining.length*this.t.drain_per_s);
+      if (this.sim_tick%60===0) {
+        for (const shade of draining) emit('fuel_drain',{lantern_id:light.id,shade_id:shade.id,fuel:this.fuel(light)});
+      }
+      if (light.fuelUnits===0) {
+        light.lit=false;
+        light.deposited=0;
+        emit('lantern_out',{lantern_id:light.id});
+      }
     }
   }
   movePlayer(input,pressed,emit) {
@@ -200,7 +225,7 @@ export class Game {
     const p=this.player;
     const reachable=(pos)=>distance(pos,p.pos)<=1 && Math.abs(pos[1]-p.pos[1])<=1.5;
     this.motes=this.motes.filter((m)=>{
-      if (p.carried>=10 || m.born>=this.sim_tick || !reachable(m.pos)) return true;
+      if (p.carried>=this.capacity || m.born>=this.sim_tick || !reachable(m.pos)) return true;
       emit('mote_picked',{carried:++p.carried}); return false;
     });
     for (const charm of this.charms) {
@@ -210,23 +235,45 @@ export class Game {
       emit('charm_picked',{charm_id:charm.id,charm_ticks:600});
     }
   }
-  nearestLight() {
-    return this.lanterns.filter((l)=>!l.lit).sort((a,b)=>distance(a.pos,this.player.pos)-distance(b.pos,this.player.pos)||a.id.localeCompare(b.id))[0];
+  nearestLight(pos,eligible) {
+    return this.lanterns.filter(eligible).sort((a,b)=>distance(a.pos,pos)-distance(b.pos,pos)||a.id.localeCompare(b.id))[0];
+  }
+  interactionLight() {
+    return this.nearestLight(this.player.pos,(light)=>!light.lit||light.fuelUnits<this.fuelMax);
   }
   deposit(emit) {
-    const light=this.nearestLight();
+    const light=this.interactionLight();
     const p=this.player;
     if (!light || distance(p.pos,light.pos)>2) return;
-    const amount=Math.min(p.carried,10-light.deposited);
+    const cost=this.lightingCost(light);
+    const fuelPerMote=this.t.fuel_per_mote*60;
+    const needed=light.lit?Math.ceil((this.fuelMax-light.fuelUnits)/fuelPerMote):cost-light.deposited;
+    const amount=Math.min(p.carried,needed);
     if (amount<=0) return;
-    p.carried-=amount; light.deposited+=amount; this.score+=amount*10;
+    p.carried-=amount;
+    this.score+=amount*this.t.score.per_deposit;
+    if (light.lit) {
+      light.fuelUnits=Math.min(this.fuelMax,light.fuelUnits+amount*fuelPerMote);
+      emit('refuel',{lantern_id:light.id,amount,fuel:this.fuel(light)});
+      return;
+    }
+    light.deposited+=amount;
     emit('deposit',{lantern_id:light.id,amount,deposited:light.deposited});
-    if (light.deposited===10) { light.lit=true; this.score+=100; emit('lantern_lit',{lantern_id:light.id}); }
+    if (light.deposited===cost) {
+      const relight=light.ever_lit;
+      light.lit=true;
+      light.ever_lit=true;
+      light.fuelUnits=this.fuelMax;
+      if (relight) light.relit_count++;
+      p.successful_lights++;
+      this.score+=relight?this.t.score.per_relight:this.t.score.per_lantern;
+      emit('lantern_lit',{lantern_id:light.id,relight});
+    }
   }
   safeZones() {
     for (const shade of this.shades) {
       shade.evacuating=false;
-      for (const light of this.lanterns.filter((l)=>l.lit)) {
+      for (const light of this.lanterns.filter((l)=>this.isSafe(l))) {
         if (distance(light.pos,shade.pos)>=6) continue;
         const dir=direction(light.pos,shade.pos);
         shade.pos[0]=light.pos[0]+dir[0]*6;
@@ -239,7 +286,7 @@ export class Game {
     const next=[enemy.pos[0]+dir[0]*amount,enemy.pos[1],enemy.pos[2]+dir[1]*amount];
     const floor=this.ground(next);
     if (!Number.isFinite(floor) || floor>enemy.pos[1]+.12) return false;
-    if (safe && this.lanterns.some((l)=>l.lit && distance(l.pos,next)<6)) return false;
+    if (safe && this.lanterns.some((l)=>this.isSafe(l) && distance(l.pos,next)<6)) return false;
     const oldFloor=this.ground(enemy.pos);
     next[1]=Number.isFinite(oldFloor)?floor+Math.max(0,enemy.pos[1]-oldFloor):floor+.8;
     enemy.pos=next;
@@ -262,9 +309,10 @@ export class Game {
     const stunned_ids=[];
     for (const shade of this.shades) {
       if (!inPulse(shade)) continue;
+      this.score+=shade.state==='drain'?this.t.score.per_drain_stun:this.t.score.per_stun;
       shade.state='stunned'; shade.remaining=120; shade.pushTicks=15;
       shade.pushDir=direction(p.pos,shade.pos);
-      stunned_ids.push(shade.id); this.score+=5;
+      stunned_ids.push(shade.id);
     }
     for (const drifter of this.drifters) {
       if (!inPulse(drifter)) continue;
@@ -281,22 +329,39 @@ export class Game {
   moveEnemies() {
     const p=this.player;
     for (const s of this.shades) {
+      const range=distance(s.pos,p.pos);
+      if (s.state==='drain') {
+        const target=this.lanterns.find((l)=>l.id===s.target_lantern_id);
+        if (range<=6) s.state='chase';
+        else if (!target?.lit || this.isSafe(target) || distance(s.pos,target.pos)>2) {
+          s.state='wander';
+          continue;
+        } else continue;
+      }
       if (s.evacuating) continue;
       if (s.state==='stunned') {
         if (s.pushTicks>0) s.pushTicks=this.enemyMove(s,s.pushDir,4/15)?s.pushTicks-1:0;
         if (s.remaining>0) continue;
         s.state='wander';
+        continue;
       }
       if (s.state==='spawning') { if (s.remaining>0) continue; s.state='wander'; }
       if (s.state==='recoil') {
         if (s.remaining>0) { this.enemyMove(s,s.pushDir,2/60); continue; }
         s.state='wander';
       }
-      const range=distance(s.pos,p.pos);
       if (range<=12) s.state='chase';
       if (range>18 && s.state==='chase') s.state='wander';
-      const dir=s.state==='chase'?direction(s.pos,p.pos):[Math.cos(this.sim_tick/180+Number(s.id.replace(/\D/g,''))),Math.sin(this.sim_tick/180)];
-      this.enemyMove(s,dir,(s.state==='chase'?(this.night===3?4.5:4):1)/60);
+      const weak=s.state==='wander'&&this.nearestLight(s.pos,(l)=>l.lit&&!this.isSafe(l));
+      const target=s.state==='chase'?p:weak||this.nearestLight(s.pos,(l)=>!l.lit);
+      const speed=this.night===3?4.5:this.t.shade_speed;
+      if (target && distance(s.pos,target.pos)>0 && (!weak||distance(s.pos,weak.pos)>2)) {
+        this.enemyMove(s,direction(s.pos,target.pos),speed/60);
+      }
+      if (weak && distance(s.pos,weak.pos)<=2) {
+        s.state='drain';
+        s.target_lantern_id=weak.id;
+      }
     }
     for (const d of this.drifters) {
       if (d.state==='removed') continue;
@@ -326,7 +391,7 @@ export class Game {
     for (const s of [...this.shades].sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}))) {
       if (s.evacuating || ['stunned','recoil','spawning'].includes(s.state)) continue;
       if (distance(s.pos,p.pos)>1 || Math.abs(s.pos[1]-p.pos[1])>1.5) continue;
-      if (this.lanterns.some((l)=>l.lit && distance(l.pos,p.pos)<=6)) continue;
+      if (this.lanterns.some((l)=>this.isSafe(l) && distance(l.pos,p.pos)<=6)) continue;
       const dropped=Math.floor(p.carried/2);
       p.carried-=dropped; p.flames--; p.invuln_ticks=90;
       s.state='recoil'; s.remaining=60; s.pushDir=direction(p.pos,s.pos);
@@ -344,7 +409,7 @@ export class Game {
     if (this.randomShades) for (let i=0;i<shadeCount && this.shades.length<this.map.cap;i++) {
       const points=this.map.mist.filter((pos)=>distance(pos,this.player.pos)>=15
         && !this.shades.some((s)=>distance(s.pos,pos)<1)
-        && !this.lanterns.some((l)=>l.lit&&distance(pos,l.pos)<6));
+        && !this.lanterns.some((l)=>this.isSafe(l)&&distance(pos,l.pos)<6));
       if (!points.length) break;
       const pos=[...points[this.pick(points.length)]]; pos[1]+=.8;
       const s=this.makeShade({pos,state:'spawning',state_ticks_left:1});
@@ -358,10 +423,14 @@ export class Game {
   finish(emit) {
     let reason;
     if (this.player.flames<=0) { this.state='lost'; reason='no_flames'; }
-    else if (this.lanterns.every((l)=>l.lit)) {
-      this.state='won'; reason='all_lit';
-      this.score+=Math.max(0,Math.floor(this.time))*2+50*this.player.flames;
-    } else if (this.time<=0) { this.state='lost'; reason='dawn'; }
+    else if (this.time<=0) {
+      const lit=this.lanterns.filter((l)=>l.lit);
+      if (lit.length>=this.requiredLights) {
+        this.state='won'; reason='dawn_survived';
+        this.score+=this.t.score.per_flame_left*this.player.flames;
+        for (const light of lit) this.score+=this.t.score.per_dawn_lantern+Math.floor(light.fuelUnits/60);
+      } else { this.state='lost'; reason='dawn'; }
+    }
     if (reason) emit('game_over',{result:this.state,reason});
   }
   snapshot() {
@@ -369,9 +438,9 @@ export class Game {
     const p=this.player;
     return {type:'snapshot',tick:this.tick,sim_tick:this.sim_tick,state:this.state,night:this.night,
       time_left_s:this.time,score:this.score,wind:{...this.wind},
-      player:{pos:position(p.pos),vel:position(p.vel),grounded:p.grounded,flames:p.flames,carried:p.carried,
+      player:{pos:position(p.pos),vel:position(p.vel),grounded:p.grounded,flames:p.flames,carried:p.carried,capacity:this.capacity,
         invuln:p.invuln_ticks>0,dash_cd_s:p.dash_cd_ticks/60,pulse_cd_s:p.pulse_cd_ticks/60,charm_s:p.charm_ticks/60},
-      lanterns:this.lanterns.map((l)=>({...l,pos:position(l.pos)})),
+      lanterns:this.lanterns.map(({fuelUnits,...l})=>({...l,pos:position(l.pos),fuel:this.fuel({fuelUnits})})),
       shades:this.shades.map(({id,pos,state})=>({id,pos:position(pos),state})),
       motes_active:this.motes.length,motes:this.motes.map(({id,pos,kind,ttl})=>({id,pos:position(pos),kind,ttl_s:ttl===null?null:ttl/60})),
       drifters:this.drifters.map(({id,pos,state,stolen})=>({id,pos:position(pos),state,stolen})),

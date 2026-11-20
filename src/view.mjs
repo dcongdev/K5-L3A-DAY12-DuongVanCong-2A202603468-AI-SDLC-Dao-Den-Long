@@ -2,8 +2,9 @@ export function startGame(tuning) {
   const get=(id)=>document.getElementById(id);
   const renderer=new Renderer3D(get('world'));
   const keys=new Set(),taps=new Set();
-  let settings={volume:.5,sensitivity:1};
+  let settings={volume:.5,sensitivity:1,easyPalette:false};
   try { settings={...settings,...JSON.parse(localStorage.getItem('lantern-settings')||'{}')}; } catch {}
+  document.documentElement.classList.toggle('easy-palette',settings.easyPalette);
   const audio=new GameAudio(settings.volume);
   let game=new Game(tuning,468);
   let page='menu',returnPage='menu',night=1,total=0,yaw=0,pitch=7,last=0,lag=0,lastSecond=-1;
@@ -25,13 +26,13 @@ export function startGame(tuning) {
   }
   function menu() {
     page='menu';get('hud').hidden=true;
-    panel('Đảo Đèn Lồng','Theo chân Mây qua ba hòn đảo. Thu thập đom đóm, thắp đèn và trở về trước bình minh.');
+    panel('Đảo Đèn Lồng','Theo chân Mây qua ba hòn đảo. Thu thập đom đóm và giữ đèn sáng tới bình minh.');
     button('Bắt đầu hành trình',()=>{night=1;total=0;intro();},true);
     button('Cài đặt',()=>showSettings('menu'));
   }
   function intro() {
     page='intro';game=new Game(tuning,468+night-1,{},night);yaw=0;pitch=7;lag=0;lastSecond=-1;toastUntil=0;
-    panel('Đêm '+night+' · '+game.map.name,quotes[night-1]);
+    panel('Đêm '+night+' · '+game.map.name,quotes[night-1]+' Giữ ít nhất '+game.requiredLights+' đèn sáng tới bình minh.');
     button('Vào đảo',()=>{audio.unlock().catch(console.error);page='playing';get('panel').hidden=true;get('hud').hidden=false;lag=0;},true);
     button('Về menu',menu);
   }
@@ -53,11 +54,20 @@ export function startGame(tuning) {
     returnPage=from;page='settings';panel('Cài đặt','Tùy chỉnh âm thanh và camera cho hành trình của bạn.');
     get('settings').hidden=false;
     get('volume').value=settings.volume;get('sensitivity').value=settings.sensitivity;
+    get('easy-palette').checked=settings.easyPalette;
     button('Xong',()=>returnPage==='paused'?pauseMenu():menu(),true);
+  }
+  function saveSettings() {
+    try { localStorage.setItem('lantern-settings',JSON.stringify(settings)); } catch {}
   }
   for (const key of ['volume','sensitivity']) get(key).oninput=(event)=>{
     settings[key]=Number(event.target.value);audio.volume=settings.volume;
-    try { localStorage.setItem('lantern-settings',JSON.stringify(settings)); } catch {}
+    saveSettings();
+  };
+  get('easy-palette').onchange=(event)=>{
+    settings.easyPalette=event.target.checked;
+    document.documentElement.classList.toggle('easy-palette',settings.easyPalette);
+    saveSettings();
   };
   function result() {
     page='result';
@@ -69,7 +79,7 @@ export function startGame(tuning) {
       button('Hành trình mới',()=>{night=1;total=0;intro();},true);button('Về menu',menu);
     } else {
       panel(won?'Đảo đã sáng trở lại':'Hẹn Mây một đêm khác',won?'Điểm Đêm '+night+': '+game.score+' · Tổng điểm: '+total:
-        (game.player.flames<=0?'Mây đã hết Ngọn Lửa.':'Bình minh đã đến trước khi thắp đủ đèn.'));
+        (game.player.flames<=0?'Mây đã hết Ngọn Lửa.':'Bình minh đã đến và số đèn đang sáng dưới ngưỡng '+game.requiredLights+'.'));
       button(won?'Đêm kế tiếp':'Chơi lại Đêm',()=>{if(won)night++;intro();},true);button('Về menu',menu);
     }
   }
@@ -104,23 +114,28 @@ export function startGame(tuning) {
     pitch=Math.max(2,Math.min(14,pitch+e.movementY*.04*settings.sensitivity));
   });
   const slots=get('slots');
-  for (let i=0;i<10;i++) slots.append(document.createElement('i'));
+  for (let i=0;i<tuning.capacity_max;i++) slots.append(document.createElement('i'));
   function updateHUD() {
     const p=game.player;
     const lit=game.lanterns.filter((l)=>l.lit).length;
     get('flames').textContent='🔥'.repeat(Math.max(0,p.flames))+' · '+game.map.name;
     const sec=Math.max(0,Math.ceil(game.time));
-    get('timer').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+    get('timer').textContent=(settings.easyPalette&&sec<=30?'⚠ ':'')+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
     get('timer').classList.toggle('danger',sec<=30);
-    get('score').textContent='Đèn '+lit+'/'+game.lanterns.length+' · '+game.score+' điểm';
-    [...slots.children].forEach((el,i)=>el.classList.toggle('full',i<p.carried));
-    get('carried').textContent=p.carried+'/10 đom đóm';
+    get('score').textContent='Đèn '+lit+'/'+game.lanterns.length+' · Cần '+game.requiredLights+' lúc bình minh · '+game.score+' điểm';
+    [...slots.children].forEach((el,i)=>{
+      el.hidden=i>=game.capacity;
+      el.classList.toggle('full',i<p.carried);
+    });
+    get('carried').textContent=p.carried+'/'+game.capacity+' đom đóm';
     get('cooldowns').textContent='Shift · Lướt '+(p.charm_ticks?'✓':(p.dash_cd_ticks/60).toFixed(1)+'s')
       +'　Q · Tỏa sáng '+(p.pulse_cd_ticks/60).toFixed(1)+'s'+(p.charm_ticks?'　Bùa '+Math.ceil(p.charm_ticks/60)+'s':'');
-    const light=game.nearestLight();
-    const near=light&&distance(light.pos,p.pos)<=2;
+    const nearby=game.interactionLight();
+    const near=nearby&&distance(nearby.pos,p.pos)<=2;
     get('hint').hidden=!near;
-    if (near) get('hint').textContent='E — Nạp ánh sáng ('+light.deposited+'/10)';
+    if (near) get('hint').textContent=nearby.lit?'E — Châm dầu ('+game.fuel(nearby)+'%)':
+      'E — Nạp ánh sáng ('+nearby.deposited+'/'+game.lightingCost(nearby)+')';
+    const light=game.nearestLight(p.pos,(l)=>!l.lit);
     let offscreen=false;
     if (light) {
       const screen=renderer.screen([light.pos[0],light.pos[1]+2,light.pos[2]]);
@@ -132,7 +147,7 @@ export function startGame(tuning) {
     get('direction').hidden=!offscreen;
     const warning=game.wind.active||game.windWarning;
     get('wind').hidden=!warning;
-    get('wind').textContent=game.wind.active?'Gió mạnh — giữ hướng di chuyển':'Gió đang tới…';
+    get('wind').textContent=(settings.easyPalette?'⚠ ':'')+(game.wind.active?'Gió mạnh — giữ hướng di chuyển':'Gió đang tới…');
     if (page==='playing'&&sec<=10&&sec!==lastSecond) audio.effect('countdown');
     lastSecond=sec;
   }
@@ -161,7 +176,7 @@ export function startGame(tuning) {
         if (game.state==='won'||game.state==='lost') result();
       }
     }
-    renderer.render(game,yaw,pitch,now/1000);
+    renderer.render(game,yaw,pitch,now/1000,settings.easyPalette);
     updateHUD();audio.music(now/1000,page==='playing');
     get('toast').hidden=now>toastUntil;
     frames++;

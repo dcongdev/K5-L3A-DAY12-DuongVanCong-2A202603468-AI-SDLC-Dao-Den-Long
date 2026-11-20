@@ -4,6 +4,8 @@
 <title>Đảo Đèn Lồng · Ba hòn đảo</title>
 <style>
 :root{color-scheme:dark;--ink:#f5f1e6;--gold:#f2c14e;--danger:#ff5a5f}
+:root.easy-palette{--danger:#fff}
+#slots i[hidden]{display:none}
 *{box-sizing:border-box}body{margin:0;background:#0e1430;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 button,input{font:inherit}button{cursor:pointer;padding:11px 23px;border-radius:10px;border:1px solid #f2c14e55;background:#263659;color:var(--ink)}
 button.primary{background:#f2c14e;color:#17213b;font-weight:700}button:hover{filter:brightness(1.12)}
@@ -50,6 +52,7 @@ h1{font:normal clamp(32px,5vw,48px)/1.15 Georgia,serif;margin:12px 0 20px;color:
   <div id="settings" hidden>
     <label>Âm lượng <input id="volume" type="range" min="0" max="1" step=".01"></label>
     <label>Độ nhạy chuột <input id="sensitivity" type="range" min=".2" max="3" step=".1"></label>
+    <label>Bảng màu dễ phân biệt <input id="easy-palette" type="checkbox"></label>
   </div>
   <div id="actions"></div>
   <noscript>Bật JavaScript để chơi game.</noscript>
@@ -63,17 +66,17 @@ export const radial = (radius,degrees,y=0,cx=0) => {
 const circle = (count,radius,start=0,y=0,cx=0) => Array.from({length:count},(_,i)=>radial(radius,start+i*360/count,y,cx));
 export function createMap(night) {
   const maps = {
-    1: {name:'Đảo Bến',duration:300,interval:480,cap:6,
+    1: {name:'Đảo Bến',interval:480,cap:6,
       islands:[[0,0,40]],pads:[],charms:[],
       lights:[[0,0,25],[23.8,0,7.7],[14.7,0,-20.2],[-14.7,0,-20.2],[-23.8,0,7.7]],
       points:[...circle(8,12),...circle(16,33)],mist:circle(12,37,15)},
-    2: {name:'Đảo Cau',duration:330,interval:420,cap:8,
+    2: {name:'Đảo Cau',interval:420,cap:8,
       islands:[[0,0,28],[70,0,28]],pads:[{pos:[20,0,18],target:[70,0,0],up:14,speed:24},{pos:[50,0,-18],target:[0,0,0],up:14,speed:24}],
       charms:[[35,0,0]],
       lights:[[0,0,20],[17,0,-10],[-17,0,-10],[70,0,20],[87,0,-10],[53,0,-10]],
       points:[...circle(4,10),...circle(8,22),...circle(4,10,0,0,70),...circle(8,22,0,0,70)],
       mist:[...circle(8,26,22.5),...circle(8,26,22.5,0,70)]},
-    3: {name:'Đảo Chuông',duration:360,interval:360,cap:10,
+    3: {name:'Đảo Chuông',interval:360,cap:10,
       islands:[[0,0,45]],pads:[{pos:[0,3,13],target:[0,3,0],up:12,speed:8}],
       charms:[[30,0,25],[-30,0,25]],
       lights:[[0,6,6],[18,3,10],[-18,3,10],[35,0,-10],[-35,0,-10],[20,0,-35],[-20,0,-35]],
@@ -115,9 +118,12 @@ export class Game {
     this.tick=this.sim_tick=this.score=0;
     this.state='playing';
     this.previous={...idle};
-    this.duration=scenario.time_left_s ?? this.map.duration;
+    this.duration=scenario.time_left_s ?? tuning['night'+night+'_duration_s'];
+    this.fuelMax=tuning.fuel_max*60;
+    this.safeFuel=tuning.low_fuel_threshold*60;
+    this.requiredLights=Math.ceil(tuning.win_ratio*this.map.lights.length);
     this.start=night===3?[0,6,6]:[0,0,0];
-    this.player={pos:[...this.start],carried:0,flames:3,invuln_ticks:0,dash_cd_ticks:0,pulse_cd_ticks:0,charm_ticks:0,...scenario.player};
+    this.player={pos:[...this.start],carried:0,flames:3,invuln_ticks:0,dash_cd_ticks:0,pulse_cd_ticks:0,charm_ticks:0,successful_lights:0,...scenario.player};
     this.player.pos=[...this.player.pos];
     this.player.vel=[0,0,0];
     this.player.grounded=Math.abs(this.player.pos[1]-this.ground(this.player.pos))<.001;
@@ -133,9 +139,10 @@ export class Game {
     this.randomDrifters=scenario.random_drifters!==false;
     this.lanterns=this.map.lights.map((pos,i)=>{
       const id='L'+(i+1);
-      const light={id,pos:[...pos],deposited:0,...scenario.lanterns?.find((l)=>l.id===id)};
-      light.lit=light.lit ?? light.deposited>=10;
-      return light;
+      const {pos:position=pos,deposited=0,lit=deposited>=tuning.lantern_cost,
+        fuel=tuning.fuel_max,ever_lit=false}=scenario.lanterns?.find((l)=>l.id===id)??{};
+      return {id,pos:[...position],deposited,lit,ever_lit:lit||ever_lit,relit_count:0,
+        fuelUnits:lit?Math.round(fuel*60):0};
     });
     this.counters={M:0,S:0,D:0};
     this.ids=new Set([
@@ -168,6 +175,10 @@ export class Game {
   }
   ground(pos) { return terrain(this.night,pos[0],pos[2]); }
   get time() { return this.duration-this.sim_tick/60; }
+  get capacity() { return Math.min(this.t.capacity_max,this.t.carry_capacity+2*this.player.successful_lights); }
+  isSafe(light) { return light.lit && light.fuelUnits>=this.safeFuel; }
+  fuel(light) { return Math.round(light.fuelUnits/6)/10; }
+  lightingCost(light) { return light.ever_lit?this.t.relight_cost:this.t.lantern_cost; }
   get windWarning() {
     return this.night===3 && this.windEnabled && this.sim_tick%1800>=1680;
   }
@@ -198,6 +209,7 @@ export class Game {
     this.sim_tick++;
     if (this.sim_tick===1) emit('night_start',{night:this.night});
     this.countersStep();
+    this.updateFuel(emit);
     const p=this.player;
     let waiting=this.respawn>0;
     if (waiting) {
@@ -241,6 +253,22 @@ export class Game {
       const phase=this.sim_tick%1800;
       if (phase===1680) this.wind.dir_deg=this.random()*360;
       this.wind.active=this.sim_tick>=1800 && phase<300;
+    }
+  }
+  updateFuel(emit) {
+    for (const light of this.lanterns) {
+      if (!light.lit) continue;
+      const draining=this.shades.filter((shade)=>shade.state==='drain'
+        && shade.target_lantern_id===light.id && !this.isSafe(light) && distance(shade.pos,light.pos)<=2);
+      light.fuelUnits=Math.max(0,light.fuelUnits-this.t.fuel_decay_per_s-draining.length*this.t.drain_per_s);
+      if (this.sim_tick%60===0) {
+        for (const shade of draining) emit('fuel_drain',{lantern_id:light.id,shade_id:shade.id,fuel:this.fuel(light)});
+      }
+      if (light.fuelUnits===0) {
+        light.lit=false;
+        light.deposited=0;
+        emit('lantern_out',{lantern_id:light.id});
+      }
     }
   }
   movePlayer(input,pressed,emit) {
@@ -301,7 +329,7 @@ export class Game {
     const p=this.player;
     const reachable=(pos)=>distance(pos,p.pos)<=1 && Math.abs(pos[1]-p.pos[1])<=1.5;
     this.motes=this.motes.filter((m)=>{
-      if (p.carried>=10 || m.born>=this.sim_tick || !reachable(m.pos)) return true;
+      if (p.carried>=this.capacity || m.born>=this.sim_tick || !reachable(m.pos)) return true;
       emit('mote_picked',{carried:++p.carried}); return false;
     });
     for (const charm of this.charms) {
@@ -311,23 +339,45 @@ export class Game {
       emit('charm_picked',{charm_id:charm.id,charm_ticks:600});
     }
   }
-  nearestLight() {
-    return this.lanterns.filter((l)=>!l.lit).sort((a,b)=>distance(a.pos,this.player.pos)-distance(b.pos,this.player.pos)||a.id.localeCompare(b.id))[0];
+  nearestLight(pos,eligible) {
+    return this.lanterns.filter(eligible).sort((a,b)=>distance(a.pos,pos)-distance(b.pos,pos)||a.id.localeCompare(b.id))[0];
+  }
+  interactionLight() {
+    return this.nearestLight(this.player.pos,(light)=>!light.lit||light.fuelUnits<this.fuelMax);
   }
   deposit(emit) {
-    const light=this.nearestLight();
+    const light=this.interactionLight();
     const p=this.player;
     if (!light || distance(p.pos,light.pos)>2) return;
-    const amount=Math.min(p.carried,10-light.deposited);
+    const cost=this.lightingCost(light);
+    const fuelPerMote=this.t.fuel_per_mote*60;
+    const needed=light.lit?Math.ceil((this.fuelMax-light.fuelUnits)/fuelPerMote):cost-light.deposited;
+    const amount=Math.min(p.carried,needed);
     if (amount<=0) return;
-    p.carried-=amount; light.deposited+=amount; this.score+=amount*10;
+    p.carried-=amount;
+    this.score+=amount*this.t.score.per_deposit;
+    if (light.lit) {
+      light.fuelUnits=Math.min(this.fuelMax,light.fuelUnits+amount*fuelPerMote);
+      emit('refuel',{lantern_id:light.id,amount,fuel:this.fuel(light)});
+      return;
+    }
+    light.deposited+=amount;
     emit('deposit',{lantern_id:light.id,amount,deposited:light.deposited});
-    if (light.deposited===10) { light.lit=true; this.score+=100; emit('lantern_lit',{lantern_id:light.id}); }
+    if (light.deposited===cost) {
+      const relight=light.ever_lit;
+      light.lit=true;
+      light.ever_lit=true;
+      light.fuelUnits=this.fuelMax;
+      if (relight) light.relit_count++;
+      p.successful_lights++;
+      this.score+=relight?this.t.score.per_relight:this.t.score.per_lantern;
+      emit('lantern_lit',{lantern_id:light.id,relight});
+    }
   }
   safeZones() {
     for (const shade of this.shades) {
       shade.evacuating=false;
-      for (const light of this.lanterns.filter((l)=>l.lit)) {
+      for (const light of this.lanterns.filter((l)=>this.isSafe(l))) {
         if (distance(light.pos,shade.pos)>=6) continue;
         const dir=direction(light.pos,shade.pos);
         shade.pos[0]=light.pos[0]+dir[0]*6;
@@ -340,7 +390,7 @@ export class Game {
     const next=[enemy.pos[0]+dir[0]*amount,enemy.pos[1],enemy.pos[2]+dir[1]*amount];
     const floor=this.ground(next);
     if (!Number.isFinite(floor) || floor>enemy.pos[1]+.12) return false;
-    if (safe && this.lanterns.some((l)=>l.lit && distance(l.pos,next)<6)) return false;
+    if (safe && this.lanterns.some((l)=>this.isSafe(l) && distance(l.pos,next)<6)) return false;
     const oldFloor=this.ground(enemy.pos);
     next[1]=Number.isFinite(oldFloor)?floor+Math.max(0,enemy.pos[1]-oldFloor):floor+.8;
     enemy.pos=next;
@@ -363,9 +413,10 @@ export class Game {
     const stunned_ids=[];
     for (const shade of this.shades) {
       if (!inPulse(shade)) continue;
+      this.score+=shade.state==='drain'?this.t.score.per_drain_stun:this.t.score.per_stun;
       shade.state='stunned'; shade.remaining=120; shade.pushTicks=15;
       shade.pushDir=direction(p.pos,shade.pos);
-      stunned_ids.push(shade.id); this.score+=5;
+      stunned_ids.push(shade.id);
     }
     for (const drifter of this.drifters) {
       if (!inPulse(drifter)) continue;
@@ -382,22 +433,39 @@ export class Game {
   moveEnemies() {
     const p=this.player;
     for (const s of this.shades) {
+      const range=distance(s.pos,p.pos);
+      if (s.state==='drain') {
+        const target=this.lanterns.find((l)=>l.id===s.target_lantern_id);
+        if (range<=6) s.state='chase';
+        else if (!target?.lit || this.isSafe(target) || distance(s.pos,target.pos)>2) {
+          s.state='wander';
+          continue;
+        } else continue;
+      }
       if (s.evacuating) continue;
       if (s.state==='stunned') {
         if (s.pushTicks>0) s.pushTicks=this.enemyMove(s,s.pushDir,4/15)?s.pushTicks-1:0;
         if (s.remaining>0) continue;
         s.state='wander';
+        continue;
       }
       if (s.state==='spawning') { if (s.remaining>0) continue; s.state='wander'; }
       if (s.state==='recoil') {
         if (s.remaining>0) { this.enemyMove(s,s.pushDir,2/60); continue; }
         s.state='wander';
       }
-      const range=distance(s.pos,p.pos);
       if (range<=12) s.state='chase';
       if (range>18 && s.state==='chase') s.state='wander';
-      const dir=s.state==='chase'?direction(s.pos,p.pos):[Math.cos(this.sim_tick/180+Number(s.id.replace(/\D/g,''))),Math.sin(this.sim_tick/180)];
-      this.enemyMove(s,dir,(s.state==='chase'?(this.night===3?4.5:4):1)/60);
+      const weak=s.state==='wander'&&this.nearestLight(s.pos,(l)=>l.lit&&!this.isSafe(l));
+      const target=s.state==='chase'?p:weak||this.nearestLight(s.pos,(l)=>!l.lit);
+      const speed=this.night===3?4.5:this.t.shade_speed;
+      if (target && distance(s.pos,target.pos)>0 && (!weak||distance(s.pos,weak.pos)>2)) {
+        this.enemyMove(s,direction(s.pos,target.pos),speed/60);
+      }
+      if (weak && distance(s.pos,weak.pos)<=2) {
+        s.state='drain';
+        s.target_lantern_id=weak.id;
+      }
     }
     for (const d of this.drifters) {
       if (d.state==='removed') continue;
@@ -427,7 +495,7 @@ export class Game {
     for (const s of [...this.shades].sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}))) {
       if (s.evacuating || ['stunned','recoil','spawning'].includes(s.state)) continue;
       if (distance(s.pos,p.pos)>1 || Math.abs(s.pos[1]-p.pos[1])>1.5) continue;
-      if (this.lanterns.some((l)=>l.lit && distance(l.pos,p.pos)<=6)) continue;
+      if (this.lanterns.some((l)=>this.isSafe(l) && distance(l.pos,p.pos)<=6)) continue;
       const dropped=Math.floor(p.carried/2);
       p.carried-=dropped; p.flames--; p.invuln_ticks=90;
       s.state='recoil'; s.remaining=60; s.pushDir=direction(p.pos,s.pos);
@@ -445,7 +513,7 @@ export class Game {
     if (this.randomShades) for (let i=0;i<shadeCount && this.shades.length<this.map.cap;i++) {
       const points=this.map.mist.filter((pos)=>distance(pos,this.player.pos)>=15
         && !this.shades.some((s)=>distance(s.pos,pos)<1)
-        && !this.lanterns.some((l)=>l.lit&&distance(pos,l.pos)<6));
+        && !this.lanterns.some((l)=>this.isSafe(l)&&distance(pos,l.pos)<6));
       if (!points.length) break;
       const pos=[...points[this.pick(points.length)]]; pos[1]+=.8;
       const s=this.makeShade({pos,state:'spawning',state_ticks_left:1});
@@ -459,10 +527,14 @@ export class Game {
   finish(emit) {
     let reason;
     if (this.player.flames<=0) { this.state='lost'; reason='no_flames'; }
-    else if (this.lanterns.every((l)=>l.lit)) {
-      this.state='won'; reason='all_lit';
-      this.score+=Math.max(0,Math.floor(this.time))*2+50*this.player.flames;
-    } else if (this.time<=0) { this.state='lost'; reason='dawn'; }
+    else if (this.time<=0) {
+      const lit=this.lanterns.filter((l)=>l.lit);
+      if (lit.length>=this.requiredLights) {
+        this.state='won'; reason='dawn_survived';
+        this.score+=this.t.score.per_flame_left*this.player.flames;
+        for (const light of lit) this.score+=this.t.score.per_dawn_lantern+Math.floor(light.fuelUnits/60);
+      } else { this.state='lost'; reason='dawn'; }
+    }
     if (reason) emit('game_over',{result:this.state,reason});
   }
   snapshot() {
@@ -470,9 +542,9 @@ export class Game {
     const p=this.player;
     return {type:'snapshot',tick:this.tick,sim_tick:this.sim_tick,state:this.state,night:this.night,
       time_left_s:this.time,score:this.score,wind:{...this.wind},
-      player:{pos:position(p.pos),vel:position(p.vel),grounded:p.grounded,flames:p.flames,carried:p.carried,
+      player:{pos:position(p.pos),vel:position(p.vel),grounded:p.grounded,flames:p.flames,carried:p.carried,capacity:this.capacity,
         invuln:p.invuln_ticks>0,dash_cd_s:p.dash_cd_ticks/60,pulse_cd_s:p.pulse_cd_ticks/60,charm_s:p.charm_ticks/60},
-      lanterns:this.lanterns.map((l)=>({...l,pos:position(l.pos)})),
+      lanterns:this.lanterns.map(({fuelUnits,...l})=>({...l,pos:position(l.pos),fuel:this.fuel({fuelUnits})})),
       shades:this.shades.map(({id,pos,state})=>({id,pos:position(pos),state})),
       motes_active:this.motes.length,motes:this.motes.map(({id,pos,kind,ttl})=>({id,pos:position(pos),kind,ttl_s:ttl===null?null:ttl/60})),
       drifters:this.drifters.map(({id,pos,state,stolen})=>({id,pos:position(pos),state,stolen})),
@@ -671,7 +743,7 @@ export class Renderer3D {
     }
     gl.drawArrays(gl.TRIANGLES,0,count);
   }
-  render(game,yaw,pitch,time) {
+  render(game,yaw,pitch,time,easyPalette) {
     if (this.night!==game.night) this.setMap(game);
     const gl=this.gl,canvas=this.canvas;
     const width=Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5));
@@ -689,12 +761,33 @@ export class Renderer3D {
       const [x,y,z]=l.pos;
       geo.cylinder([x,y,z],.45,.25,palette.wood);
       geo.cylinder([x,y,z],.1,2.5,palette.wood,8);
-      geo.sphere([x,y+2.3,z],[.55,.7,.55],l.lit?palette.light:palette.off,l.lit?1:0);
+      const shadeScale=l.lit?1:.8;
+      const low=l.lit&&!game.isSafe(l);
+      const glow=low&&game.sim_tick%60>=30?.25:1;
+      geo.sphere([x,y+2.3,z],[.55*shadeScale,.7*shadeScale,.55*shadeScale],l.lit?palette.light:palette.off,l.lit?glow:0);
       geo.cylinder([x,y+2.9,z],.58,.2,palette.wood,8,.4);
       geo.cylinder([x,y+1.5,z],.07,.25,palette.gold,6);
       if (l.lit) {
-        geo.sphere([x,y+2.3,z],[.32,.61,.58],palette.core,1);
-        geo.cylinder([x,y+.04,z],6,.01,'#516B48',40);
+        geo.sphere([x,y+2.3,z],[.32,.61,.58],palette.core,glow);
+        if (game.isSafe(l)) geo.cylinder([x,y+.04,z],6,.01,'#516B48',40);
+      }
+      const [dx,dz]=directionForView(l.pos,this.eye);
+      const face=Math.atan2(dx,dz);
+      if (l.lit) {
+        const width=1.15*l.fuelUnits/game.fuelMax;
+        geo.box([x,y+3.35,z],[1.25,.17,.11],palette.off,face);
+        geo.box([x+dx*.08,y+3.35,z+dz*.08],[width,.11,.08],palette.gold,face,glow);
+      } else {
+        // Vết rách gấp khúc hướng về camera để dễ nhận ra từ mọi phía.
+        const crack=[[0,.18],[-.065,.08],[.01,.015],[-.045,-.075],[.025,-.16]];
+        for (let i=1;i<crack.length;i++) {
+          const [a,b]=crack[i-1], [c,d]=crack[i];
+          geo.triangle(
+            [x+dx*.445+dz*a,y+2.3+b,z+dz*.445-dx*a],
+            [x+dx*.445+dz*c,y+2.3+d,z+dz*.445-dx*c],
+            [x+dx*.445+dz*(c+.04),y+2.3+d,z+dz*.445-dx*(c+.04)],palette.shade,
+          );
+        }
       }
     }
     for (const m of game.motes) {
@@ -709,12 +802,13 @@ export class Renderer3D {
       geo.box([x,y+.55,z],[.55,.8,.08],palette.gold,time);
       geo.box([x,y+.62,z],[.43,.65,.1],palette.red,time);
     }
+    const rim=easyPalette?'#00B3FF':palette.rim;
     for (const s of game.shades) {
       const [x,y,z]=s.pos;
-      geo.sphere([x,y,z],[.65,.8,.65],palette.rim);
+      geo.sphere([x,y,z],[.65,.8,.65],rim);
       geo.sphere([x,y+.03,z],[.6,.82,.6],s.state==='stunned'?palette.stunned:palette.shade);
       const dir=directionForView(s.pos,game.player.pos);
-      for (const sign of [-1,1]) geo.sphere([x+dir[0]*.56+dir[1]*sign*.19,y+.2,z+dir[1]*.56-dir[0]*sign*.19],[.06,.1,.06],palette.rim,1);
+      for (const sign of [-1,1]) geo.sphere([x+dir[0]*.56+dir[1]*sign*.19,y+.2,z+dir[1]*.56-dir[0]*sign*.19],[.06,.1,.06],rim,1);
     }
     for (const d of game.drifters) {
       const [x,y,z]=d.pos;
@@ -792,8 +886,9 @@ export function startGame(tuning) {
   const get=(id)=>document.getElementById(id);
   const renderer=new Renderer3D(get('world'));
   const keys=new Set(),taps=new Set();
-  let settings={volume:.5,sensitivity:1};
+  let settings={volume:.5,sensitivity:1,easyPalette:false};
   try { settings={...settings,...JSON.parse(localStorage.getItem('lantern-settings')||'{}')}; } catch {}
+  document.documentElement.classList.toggle('easy-palette',settings.easyPalette);
   const audio=new GameAudio(settings.volume);
   let game=new Game(tuning,468);
   let page='menu',returnPage='menu',night=1,total=0,yaw=0,pitch=7,last=0,lag=0,lastSecond=-1;
@@ -815,13 +910,13 @@ export function startGame(tuning) {
   }
   function menu() {
     page='menu';get('hud').hidden=true;
-    panel('Đảo Đèn Lồng','Theo chân Mây qua ba hòn đảo. Thu thập đom đóm, thắp đèn và trở về trước bình minh.');
+    panel('Đảo Đèn Lồng','Theo chân Mây qua ba hòn đảo. Thu thập đom đóm và giữ đèn sáng tới bình minh.');
     button('Bắt đầu hành trình',()=>{night=1;total=0;intro();},true);
     button('Cài đặt',()=>showSettings('menu'));
   }
   function intro() {
     page='intro';game=new Game(tuning,468+night-1,{},night);yaw=0;pitch=7;lag=0;lastSecond=-1;toastUntil=0;
-    panel('Đêm '+night+' · '+game.map.name,quotes[night-1]);
+    panel('Đêm '+night+' · '+game.map.name,quotes[night-1]+' Giữ ít nhất '+game.requiredLights+' đèn sáng tới bình minh.');
     button('Vào đảo',()=>{audio.unlock().catch(console.error);page='playing';get('panel').hidden=true;get('hud').hidden=false;lag=0;},true);
     button('Về menu',menu);
   }
@@ -843,11 +938,20 @@ export function startGame(tuning) {
     returnPage=from;page='settings';panel('Cài đặt','Tùy chỉnh âm thanh và camera cho hành trình của bạn.');
     get('settings').hidden=false;
     get('volume').value=settings.volume;get('sensitivity').value=settings.sensitivity;
+    get('easy-palette').checked=settings.easyPalette;
     button('Xong',()=>returnPage==='paused'?pauseMenu():menu(),true);
+  }
+  function saveSettings() {
+    try { localStorage.setItem('lantern-settings',JSON.stringify(settings)); } catch {}
   }
   for (const key of ['volume','sensitivity']) get(key).oninput=(event)=>{
     settings[key]=Number(event.target.value);audio.volume=settings.volume;
-    try { localStorage.setItem('lantern-settings',JSON.stringify(settings)); } catch {}
+    saveSettings();
+  };
+  get('easy-palette').onchange=(event)=>{
+    settings.easyPalette=event.target.checked;
+    document.documentElement.classList.toggle('easy-palette',settings.easyPalette);
+    saveSettings();
   };
   function result() {
     page='result';
@@ -859,7 +963,7 @@ export function startGame(tuning) {
       button('Hành trình mới',()=>{night=1;total=0;intro();},true);button('Về menu',menu);
     } else {
       panel(won?'Đảo đã sáng trở lại':'Hẹn Mây một đêm khác',won?'Điểm Đêm '+night+': '+game.score+' · Tổng điểm: '+total:
-        (game.player.flames<=0?'Mây đã hết Ngọn Lửa.':'Bình minh đã đến trước khi thắp đủ đèn.'));
+        (game.player.flames<=0?'Mây đã hết Ngọn Lửa.':'Bình minh đã đến và số đèn đang sáng dưới ngưỡng '+game.requiredLights+'.'));
       button(won?'Đêm kế tiếp':'Chơi lại Đêm',()=>{if(won)night++;intro();},true);button('Về menu',menu);
     }
   }
@@ -894,23 +998,28 @@ export function startGame(tuning) {
     pitch=Math.max(2,Math.min(14,pitch+e.movementY*.04*settings.sensitivity));
   });
   const slots=get('slots');
-  for (let i=0;i<10;i++) slots.append(document.createElement('i'));
+  for (let i=0;i<tuning.capacity_max;i++) slots.append(document.createElement('i'));
   function updateHUD() {
     const p=game.player;
     const lit=game.lanterns.filter((l)=>l.lit).length;
     get('flames').textContent='🔥'.repeat(Math.max(0,p.flames))+' · '+game.map.name;
     const sec=Math.max(0,Math.ceil(game.time));
-    get('timer').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+    get('timer').textContent=(settings.easyPalette&&sec<=30?'⚠ ':'')+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
     get('timer').classList.toggle('danger',sec<=30);
-    get('score').textContent='Đèn '+lit+'/'+game.lanterns.length+' · '+game.score+' điểm';
-    [...slots.children].forEach((el,i)=>el.classList.toggle('full',i<p.carried));
-    get('carried').textContent=p.carried+'/10 đom đóm';
+    get('score').textContent='Đèn '+lit+'/'+game.lanterns.length+' · Cần '+game.requiredLights+' lúc bình minh · '+game.score+' điểm';
+    [...slots.children].forEach((el,i)=>{
+      el.hidden=i>=game.capacity;
+      el.classList.toggle('full',i<p.carried);
+    });
+    get('carried').textContent=p.carried+'/'+game.capacity+' đom đóm';
     get('cooldowns').textContent='Shift · Lướt '+(p.charm_ticks?'✓':(p.dash_cd_ticks/60).toFixed(1)+'s')
       +'　Q · Tỏa sáng '+(p.pulse_cd_ticks/60).toFixed(1)+'s'+(p.charm_ticks?'　Bùa '+Math.ceil(p.charm_ticks/60)+'s':'');
-    const light=game.nearestLight();
-    const near=light&&distance(light.pos,p.pos)<=2;
+    const nearby=game.interactionLight();
+    const near=nearby&&distance(nearby.pos,p.pos)<=2;
     get('hint').hidden=!near;
-    if (near) get('hint').textContent='E — Nạp ánh sáng ('+light.deposited+'/10)';
+    if (near) get('hint').textContent=nearby.lit?'E — Châm dầu ('+game.fuel(nearby)+'%)':
+      'E — Nạp ánh sáng ('+nearby.deposited+'/'+game.lightingCost(nearby)+')';
+    const light=game.nearestLight(p.pos,(l)=>!l.lit);
     let offscreen=false;
     if (light) {
       const screen=renderer.screen([light.pos[0],light.pos[1]+2,light.pos[2]]);
@@ -922,7 +1031,7 @@ export function startGame(tuning) {
     get('direction').hidden=!offscreen;
     const warning=game.wind.active||game.windWarning;
     get('wind').hidden=!warning;
-    get('wind').textContent=game.wind.active?'Gió mạnh — giữ hướng di chuyển':'Gió đang tới…';
+    get('wind').textContent=(settings.easyPalette?'⚠ ':'')+(game.wind.active?'Gió mạnh — giữ hướng di chuyển':'Gió đang tới…');
     if (page==='playing'&&sec<=10&&sec!==lastSecond) audio.effect('countdown');
     lastSecond=sec;
   }
@@ -951,7 +1060,7 @@ export function startGame(tuning) {
         if (game.state==='won'||game.state==='lost') result();
       }
     }
-    renderer.render(game,yaw,pitch,now/1000);
+    renderer.render(game,yaw,pitch,now/1000,settings.easyPalette);
     updateHUD();audio.music(now/1000,page==='playing');
     get('toast').hidden=now>toastUntil;
     frames++;
@@ -965,7 +1074,7 @@ export function startGame(tuning) {
   requestAnimationFrame(loop);
 }
 
-try { startGame({"player_speed":6,"carry_capacity":10,"lantern_cost":10,"lantern_count_night1":5,"pickup_radius":1,"interact_radius":2,"pulse_cost":3,"pulse_radius":5,"night1_duration_s":300,"night2_duration_s":330,"night3_duration_s":360,"flames":3,"invuln_s":1.5,"hit_drop_ratio":0.5,"pulse_stun_s":2,"pulse_push_m":4,"pulse_cooldown_s":3,"safe_radius":6,"shade_speed":4,"shade_hit_radius":1,"fall_enabled":true,"dash_speed":14,"dash_duration_s":0.2,"dash_cooldown_s":1.5,"score":{"per_mote":0,"per_deposit":10,"per_lantern":100,"per_stun":5,"per_second_left":2,"per_flame_left":50}}); }
+try { startGame({"player_speed":6,"carry_capacity":10,"lantern_cost":10,"lantern_count_night1":5,"pickup_radius":1,"interact_radius":2,"pulse_cost":3,"pulse_radius":5,"night1_duration_s":240,"night2_duration_s":270,"night3_duration_s":300,"fuel_max":100,"fuel_decay_per_s":1,"fuel_per_mote":10,"relight_cost":5,"win_ratio":0.6,"drain_per_s":5,"low_fuel_threshold":30,"capacity_max":20,"flames":3,"invuln_s":1.5,"hit_drop_ratio":0.5,"pulse_stun_s":2,"pulse_push_m":4,"pulse_cooldown_s":3,"safe_radius":6,"shade_speed":4,"shade_hit_radius":1,"fall_enabled":true,"dash_speed":14,"dash_duration_s":0.2,"dash_cooldown_s":1.5,"score":{"per_mote":0,"per_deposit":5,"per_lantern":100,"per_relight":40,"per_stun":5,"per_drain_stun":15,"per_dawn_lantern":50,"per_flame_left":50}}); }
 catch (error) {
   document.getElementById('load-status').textContent=error.message;
   console.error(error);

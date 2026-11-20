@@ -31,7 +31,8 @@ function scenario(value,night) {
   optional(value,'player',(p)=>{
     check(object(p),'player');
     optional(p,'pos',(v)=>vector(v,3));
-    optional(p,'carried',(v)=>count(v,10));
+    optional(p,'successful_lights',count);
+    optional(p,'carried',(v)=>count(v,Math.min(20,10+2*(p.successful_lights??0))));
     optional(p,'flames',(v)=>count(v,3));
     for (const key of ['invuln_ticks','dash_cd_ticks','pulse_cd_ticks','charm_ticks']) optional(p,key,count);
     return true;
@@ -53,6 +54,8 @@ function scenario(value,night) {
         check(new RegExp('^L[1-'+(night+4)+']$').test(entry.id),'lantern.id');
         optional(entry,'pos',(v)=>vector(v,3));
         optional(entry,'lit',(v)=>typeof v==='boolean');
+        optional(entry,'fuel',(v)=>Number.isFinite(v)&&v>=0&&v<=100);
+        optional(entry,'ever_lit',(v)=>typeof v==='boolean');
         optional(entry,'deposited',(v)=>count(v,10));
       } else if (key==='charms') {
         check(typeof entry.id==='string','charm.id');
@@ -63,7 +66,10 @@ function scenario(value,night) {
       } else {
         check(vector(entry.pos,3),key+'.pos');
         optional(entry,'state_ticks_left',count);
-        if (key==='shades') optional(entry,'state',(v)=>['spawning','wander','chase','recoil','stunned'].includes(v));
+        if (key==='shades') {
+          optional(entry,'state',(v)=>['spawning','wander','chase','recoil','stunned','drain'].includes(v));
+          optional(entry,'target_lantern_id',(v)=>typeof v==='string'&&new RegExp('^L[1-'+(night+4)+']$').test(v));
+        }
         if (key==='drifters') {
           optional(entry,'state',(v)=>['idle','chase','flee','removed'].includes(v));
           optional(entry,'stolen',(v)=>count(v,3));
